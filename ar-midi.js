@@ -246,97 +246,114 @@ function onMidiMessage(ev) {
 
 // ─── SysEx handler ────────────────────────────────────────────────────────
 
-function handleSysex(syx) {
-  if (syx.length < 20) return;
-  if (syx[0] !== SYSEX_START)        return;
-  if (syx[1] !== 0x00)              return;
-  if (syx[2] !== AR_ELEKTRON_MFR_1) return;
-  if (syx[3] !== AR_ELEKTRON_MFR_2) return;
-  if (syx[4] !== AR_PRODUCT_ID)     return;
+// Which object a dump ID carries (stored and workbuffer variants share a kind).
+function dumpKind(dumpId) {
+  switch (dumpId) {
+    case AR_SYSEX_DUMP_ID_PATTERN:  case AR_SYSEX_DUMPX_ID_PATTERN:  return 'pattern';
+    case AR_SYSEX_DUMP_ID_KIT:      case AR_SYSEX_DUMPX_ID_KIT:      return 'kit';
+    case AR_SYSEX_DUMP_ID_SOUND:                                     return 'sound';
+    case AR_SYSEX_DUMP_ID_SETTINGS: case AR_SYSEX_DUMPX_ID_SETTINGS: return 'settings';
+    case AR_SYSEX_DUMP_ID_GLOBAL:   case AR_SYSEX_DUMPX_ID_GLOBAL:   return 'global';
+    default: return null;
+  }
+}
+
+// Decode a dump after checking it arrived intact and, for patterns, kits and
+// sounds, that it has the FW1.70+ layout every offset in this editor assumes.
+// Returns the raw bytes, or null after reporting why the dump was rejected.
+function decodeDump(kind, syx) {
+  const frameErr = checkSysexFrame(syx);
+  if (frameErr) { setStatus('Rejected ' + kind + ' dump: ' + frameErr, 'err'); return null; }
+  let raw;
+  try { raw = decodeSysex7to8(syx); } catch (e) {
+    setStatus('Rejected ' + kind + ' dump: ' + e.message, 'err'); return null;
+  }
+  if (kind === 'pattern' || kind === 'kit' || kind === 'sound') {
+    const layoutErr = checkRawLayout(kind, raw);
+    if (layoutErr) { setStatus('Rejected ' + kind + ' dump: ' + layoutErr, 'err'); return null; }
+  }
+  return raw;
+}
+
+// Refresh once the last requested pool sound has arrived from the device.
+function onSoundPoolComplete() {
+  if (!S.pattern.raw) return;
+  renderGrid(S.pattern.raw, S.ui.stepPage);
+  if (S.ui.openPanel) {
+    const { t, s } = S.ui.openPanel;
+    S.ui.openPanel.el.replaceWith(buildStepPanel(t, s));
+    S.ui.openPanel.el = U.gridEl.querySelector('.step-panel');
+  }
+  if (S.requests.savePending) { S.requests.savePending = false; doSaveBundle(); }
+  AR.saveSessionDebounced();
+}
+
+// Handle one complete SysEx message.  fromFile = true when it comes from a
+// loaded .syx file rather than the MIDI input.  Returns the kind of object
+// that was accepted ('pattern', 'kit', 'sound', …) or null.
+function handleSysex(syx, fromFile) {
+  if (syx.length < 20) return null;
+  if (syx[0] !== SYSEX_START)        return null;
+  if (syx[1] !== 0x00)              return null;
+  if (syx[2] !== AR_ELEKTRON_MFR_1) return null;
+  if (syx[3] !== AR_ELEKTRON_MFR_2) return null;
+  if (syx[4] !== AR_PRODUCT_ID)     return null;
 
   const dumpId = syx[6];
+  const kind   = dumpKind(dumpId);
+  if (!kind) return null;
+
+  // ── Sound pool dump ──────────────────────────────────────────────────
+  if (kind === 'sound') {
+    const slotNr = syx[9];
+    // From the device, only take sounds we asked for.  A reply still in
+    // flight when a .syx bundle is loaded must not replace the file's sound.
+    if (!fromFile && !S.requests.pendingSounds.has(slotNr)) return null;
+    S.requests.pendingSounds.delete(slotNr);
+    const raw = decodeDump(kind, syx);
+    if (raw) {
+      S.pattern.soundPool.set(slotNr, raw);
+      S.pattern.soundPoolSyx.set(slotNr, syx.slice());
+    }
+    // File loads refresh once at the end (see the .syx loader); device
+    // replies refresh when the last requested sound is in.
+    if (!fromFile && S.requests.pendingSounds.size === 0) onSoundPoolComplete();
+    return raw ? kind : null;
+  }
+
+  const raw = decodeDump(kind, syx);
+  if (!raw) return null;
 
   // ── Kit dump ──────────────────────────────────────────────────────────
-  if (dumpId === AR_SYSEX_DUMPX_ID_KIT || dumpId === AR_SYSEX_DUMP_ID_KIT) {
-    let raw;
-    try { raw = decodeSysex7to8(syx); } catch (e) {
-      setStatus('Kit decode error: ' + e.message, 'err'); return;
-    }
+  if (kind === 'kit') {
     AR.loadKit(raw, syx.slice());
     // Re-render grid to show machine names, and update open panels
     if (S.pattern.raw) {
       renderGrid(S.pattern.raw, S.ui.stepPage);
     }
     AR.saveSessionDebounced();
-    return;
-  }
-
-  // ── Sound pool dump ──────────────────────────────────────────────────
-  if (dumpId === AR_SYSEX_DUMP_ID_SOUND) {
-    let raw;
-    try { raw = decodeSysex7to8(syx); } catch (e) {
-      setStatus('Sound decode error: ' + e.message, 'err'); return;
-    }
-    const slotNr = syx[9];
-    S.pattern.soundPool.set(slotNr, raw);
-    S.pattern.soundPoolSyx.set(slotNr, syx.slice());
-    S.requests.pendingSounds.delete(slotNr);
-    // When all pending sounds received, refresh display
-    if (S.requests.pendingSounds.size === 0 && S.pattern.raw) {
-      renderGrid(S.pattern.raw, S.ui.stepPage);
-      if (S.ui.openPanel) {
-        const { t, s } = S.ui.openPanel;
-        S.ui.openPanel.el.replaceWith(buildStepPanel(t, s));
-        S.ui.openPanel.el = U.gridEl.querySelector('.step-panel');
-      }
-      if (S.requests.savePending) { S.requests.savePending = false; doSaveBundle(); }
-      AR.saveSessionDebounced();
-    }
-    return;
+    return kind;
   }
 
   // ── Settings dump (project BPM at 0x04-0x05) ─────────────────────────
-  if (dumpId === AR_SYSEX_DUMPX_ID_SETTINGS || dumpId === AR_SYSEX_DUMP_ID_SETTINGS) {
-    let raw;
-    try { raw = decodeSysex7to8(syx); } catch (e) {
-      setStatus('Settings decode error: ' + e.message, 'err'); return;
-    }
+  if (kind === 'settings') {
     S.settings.raw = raw;
     setStatus('Settings received (' + raw.length + ' bytes)', 'ok');
     if (S.pattern.raw) renderMeta();
-    return;
+    return kind;
   }
 
   // ── Global dump (MIDI config, routing, etc.) ────────────────────────
-  if (dumpId === AR_SYSEX_DUMPX_ID_GLOBAL || dumpId === AR_SYSEX_DUMP_ID_GLOBAL) {
-    let raw;
-    try { raw = decodeSysex7to8(syx); } catch (e) {
-      setStatus('Global decode error: ' + e.message, 'err'); return;
-    }
+  if (kind === 'global') {
     S.global.raw = raw;
     setStatus('Global received (' + raw.length + ' bytes)', 'ok');
-    return;
+    return kind;
   }
 
   // ── Pattern dump ─────────────────────────────────────────────────────
-  const isPattern =
-    dumpId === AR_SYSEX_DUMP_ID_PATTERN ||
-    dumpId === AR_SYSEX_DUMPX_ID_PATTERN;
-  if (!isPattern) return;
-
   const objNr  = syx[9];
   const isWB   = (dumpId === AR_SYSEX_DUMPX_ID_PATTERN);
   const patName = isWB ? 'Workbuffer' : patternSlotName(objNr);
-
-  setStatus('Decoding ' + syx.length + ' bytes…');
-
-  let raw;
-  try {
-    raw = decodeSysex7to8(syx);
-  } catch (e) {
-    setStatus('Decode error: ' + e.message, 'err');
-    return;
-  }
 
   const meta = {
     devId: syx[5], dumpId: syx[6],
@@ -349,14 +366,21 @@ function handleSysex(syx) {
   parsePlocks(raw);
   renderGrid(raw, S.ui.stepPage);
 
-  // Request entire sound pool (fast over USB)
-  if (S.midi.output) {
+  // Request the entire sound pool from the device (fast over USB).  A file
+  // brings its own sounds; the .syx loader decides afterwards whether to ask.
+  if (S.midi.output && !fromFile) {
     requestAllSoundPool();
   }
 
   AR.saveSession();
   if (U.btnNew) U.btnNew.textContent = 'New';
-  setStatus('Ready', 'ok');
+  if (raw[3] !== AR_PATTERN_V5_MAGIC) {
+    setStatus('warn: pattern format version ' + raw[3] + ' (expected ' + AR_PATTERN_V5_MAGIC +
+              ') — check edits on the Rytm before relying on them');
+  } else {
+    setStatus('Ready', 'ok');
+  }
+  return kind;
 }
 
 // ─── Load / Save .syx ──────────────────────────────────────────────────
@@ -466,12 +490,14 @@ AR.midiInit = function() {
       const bytes = new Uint8Array(reader.result);
       let i = 0;
       let count = 0;
+      const got = new Set();   // kinds accepted from this file
       while (i < bytes.length) {
         if (bytes[i] === SYSEX_START) {
           let j = i + 1;
           while (j < bytes.length && bytes[j] !== SYSEX_END) j++;
           if (j < bytes.length) {
-            handleSysex(bytes.subarray(i, j + 1));
+            const kind = handleSysex(bytes.subarray(i, j + 1), /*fromFile=*/true);
+            if (kind) got.add(kind);
             count++;
             i = j + 1;
           } else break;
@@ -481,7 +507,18 @@ AR.midiInit = function() {
       }
       if (count === 0) {
         setStatus('No valid sysex messages found in file', 'err');
+        return;
       }
+      if (got.has('sound') && S.pattern.raw) {
+        // One refresh for all the file's sounds (sound-lock machine names)
+        renderGrid(S.pattern.raw, S.ui.stepPage);
+      }
+      // A pattern-only file borrows the connected Rytm's sound pool so sound
+      // locks still resolve.  A bundle with its own sounds is kept as-is.
+      if (got.has('pattern') && !got.has('sound') && S.midi.output) {
+        requestAllSoundPool();
+      }
+      if (got.size > 0) AR.saveSession();
     };
     reader.readAsArrayBuffer(file);
     U.syxFileIn.value = '';

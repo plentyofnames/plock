@@ -49,7 +49,7 @@
     const SOUND_LOCK_NONE            = 0xFF;   // no sound lock on step
 
     // ─── Note byte bit fields ────────────────────────────────────────────────
-    const NOTE_CONDITION_BIT         = 0x80;   // bit 7: trig condition present
+    const NOTE_CONDITION_BIT         = 0x80;   // bit 7: trig condition bit 6 (NOT a presence flag — see readTrigCondition)
     const NOTE_VALUE_MASK            = 0x7F;   // bits 6..0: MIDI note (0-127)
     const NOTE_UNLOCKED              = 0x7F;   // note byte = 0x7F means "no note lock"
 
@@ -76,6 +76,35 @@
     const TRIG_COND_MICRO_BITS       = 0x30;   // bits 5..4 in cond → bits 7..6 in micro
     const TRIG_COND_LEN_BIT          = 0x08;   // bit 3 in cond → bit 7 in retrig len
     const TRIG_COND_RATE_BITS        = 0x07;   // bits 2..0 in cond → bits 7..5 in retrig rate
+
+    // 0–64 index TRIG_COND_NAMES (64 = 8:8); 127 = no condition
+    // (AR_TRIG_CONDITION_NONE, all seven bits set).  65–126 are not defined by
+    // the firmware — they only appear in data damaged by a partial clear.
+    const TRIG_CONDITION_NONE        = 127;
+
+    // Read the full 7-bit trig condition of one step (mirrors
+    // ar_pattern_track_get_step_trig_condition in libanalogrytm pattern.c).
+    // Never test NOTE_CONDITION_BIT alone: it is only bit 6 of the value, so
+    // it is also set for 8:8 (64).
+    function readTrigCondition(raw, trackBase, s) {
+      return ((raw[trackBase + NOTE_OFFSET          + s] & NOTE_CONDITION_BIT) >> 1)
+           | ((raw[trackBase + MICRO_TIMING_OFFSET  + s] & UTIME_UPPER_MASK)   >> 2)
+           | ((raw[trackBase + RETRIG_LENGTH_OFFSET + s] & RETRIG_LEN_FLAG)    >> 4)
+           | ((raw[trackBase + RETRIG_RATE_OFFSET   + s] & RETRIG_RATE_FLAGS)  >> 5);
+    }
+
+    // Write all seven condition bits, leaving the note / µT / retrig values in
+    // the same bytes untouched.  Pass TRIG_CONDITION_NONE to clear.
+    function writeTrigCondition(raw, trackBase, s, val) {
+      const nOff = trackBase + NOTE_OFFSET          + s;
+      const mOff = trackBase + MICRO_TIMING_OFFSET  + s;
+      const lOff = trackBase + RETRIG_LENGTH_OFFSET + s;
+      const rOff = trackBase + RETRIG_RATE_OFFSET   + s;
+      raw[nOff] = (raw[nOff] & ~NOTE_CONDITION_BIT) | ((val & TRIG_COND_NOTE_SHIFT_BIT) << 1);
+      raw[mOff] = (raw[mOff] & ~UTIME_UPPER_MASK)   | ((val & TRIG_COND_MICRO_BITS)     << 2);
+      raw[lOff] = (raw[lOff] & ~RETRIG_LEN_FLAG)    | ((val & TRIG_COND_LEN_BIT)        << 4);
+      raw[rOff] = (raw[rOff] & ~RETRIG_RATE_FLAGS)  | ((val & TRIG_COND_RATE_BITS)      << 5);
+    }
 
     // ─── Synth param range ───────────────────────────────────────────────────
     const PLOCK_SYNTH_PARAM_MAX      = 0x07;   // plock types 0x00-0x07 are synth params
@@ -255,6 +284,11 @@
     // Kit raw layout
     const KIT_TRACKS_BASE            = 0x002E;  // ar_sound_t tracks[12] @kit+0x002E
     const AR_SOUND_V5_SZ             = 162;     // sizeof(ar_sound_t)
+
+    // Decoded (8-bit) object sizes for the FW1.70+ layout this editor reads.
+    const AR_PATTERN_V5_SZ           = 0x332D;  // 13101
+    const AR_KIT_V5_SZ               = 0x0A32;  // 2610
+    const AR_PATTERN_V5_MAGIC        = 0x05;    // pattern magic[3] (01=FW1.0, 03=FW1.50, 05=FW1.70)
 
     // Track speed labels
     const TRACK_SPEED_LABELS = ['2x', '3/2x', '1x', '3/4x', '1/2x', '1/4x', '1/8x'];
@@ -720,7 +754,7 @@
       '1/12','1/16','1/20','1/24','1/32','1/40','1/48','1/64','1/80',
     ];
 
-    // Trig condition names (indexed by AR_TRIG_CONDITION_* enum, 0-56)
+    // Trig condition names (indexed by AR_TRIG_CONDITION_* enum, 0-64)
     const TRIG_COND_NAMES = [
       '1%','3%','4%','6%','9%','13%','19%','25%','33%','41%',
       '50%','59%','67%','75%','81%','87%','91%','94%','96%','98%',

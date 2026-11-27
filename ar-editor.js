@@ -137,7 +137,7 @@ var setStatus = AR.setStatus;
       const noteRaw    = raw[trackBase + NOTE_OFFSET     + stepIdx];
       const veloRaw    = raw[trackBase + VELOCITY_OFFSET + stepIdx];
       const lenRaw     = raw[trackBase + NOTE_LEN_OFFSET + stepIdx];
-      const hasTrigCond  = !beyond && (noteRaw & NOTE_CONDITION_BIT) === 0;
+      const hasTrigCond  = !beyond && readTrigCondition(raw, trackBase, stepIdx) !== TRIG_CONDITION_NONE;
       const noteLocked   = !beyond && (noteRaw & NOTE_VALUE_MASK) !== NOTE_UNLOCKED;
       const veloLocked   = !beyond && veloRaw !== PLOCK_NO_VALUE;
       const lenLocked    = !beyond && lenRaw  !== PLOCK_NO_VALUE;
@@ -1229,29 +1229,35 @@ var setStatus = AR.setStatus;
       U.metaEl.appendChild(buildMetaLine2(raw));
     }
 
+    // Reset one step's per-step bytes to the AR's empty-step defaults: no note,
+    // velocity or length lock, no micro-timing, default retrig length (0x2E)
+    // and rate (1/16), no retrig velocity offset, no sound lock — and trig
+    // condition 127 (none), whose bits live in the top of the note, µT and
+    // retrig bytes (0x80 / 0xC0 / 0x80 / 0xE0).
+    function resetStepData(raw, base, s) {
+      raw[base + NOTE_OFFSET          + s] = NOTE_CONDITION_BIT | NOTE_UNLOCKED;  // 0xFF
+      raw[base + VELOCITY_OFFSET      + s] = PLOCK_NO_VALUE;
+      raw[base + NOTE_LEN_OFFSET      + s] = PLOCK_NO_VALUE;
+      raw[base + MICRO_TIMING_OFFSET  + s] = 0xC0;    // µT 0 + condition bits
+      raw[base + RETRIG_LENGTH_OFFSET + s] = 0xAE;    // retrig length + condition bit
+      raw[base + RETRIG_RATE_OFFSET   + s] = 0xE9;    // retrig rate 1/16 + condition bits
+      raw[base + RETRIG_VELO_OFFSET   + s] = 0x00;    // no velocity offset
+      raw[base + SOUND_LOCK_OFFSET    + s] = SOUND_LOCK_NONE;
+    }
+
     // Build a fresh 13101-byte pattern buffer with sensible defaults so the
     // editor has something to show before the user loads or requests a pattern.
     // Layout: 4 header bytes + 13 tracks × 641 + plock slots + meta.
     AR.newPattern = function() {
-      const PATTERN_SIZE = 13101;
-      const raw = new Uint8Array(PATTERN_SIZE);  // zero-initialised
+      const raw = new Uint8Array(AR_PATTERN_V5_SZ);  // zero-initialised
 
       // Pattern format version (byte 3) — must be 0x05 for the AR to accept it
-      raw[3] = 0x05;
+      raw[3] = AR_PATTERN_V5_MAGIC;
 
       for (let t = 0; t < AR_NUM_TRACKS; t++) {
         const base = 4 + t * AR_TRACK_V5_SZ;
         // Per-step arrays
-        for (let s = 0; s < AR_NUM_STEPS; s++) {
-          raw[base + NOTE_OFFSET          + s] = NOTE_CONDITION_BIT | NOTE_UNLOCKED;
-          raw[base + VELOCITY_OFFSET      + s] = PLOCK_NO_VALUE;
-          raw[base + NOTE_LEN_OFFSET      + s] = PLOCK_NO_VALUE;
-          raw[base + MICRO_TIMING_OFFSET  + s] = 0xC0;    // default µT (upper condition bits)
-          raw[base + RETRIG_LENGTH_OFFSET + s] = 0xAE;    // default retrig length
-          raw[base + RETRIG_RATE_OFFSET   + s] = 0xE9;    // default retrig rate
-          raw[base + RETRIG_VELO_OFFSET   + s] = 0x00;    // no velocity offset
-          raw[base + SOUND_LOCK_OFFSET    + s] = SOUND_LOCK_NONE;
-        }
+        for (let s = 0; s < AR_NUM_STEPS; s++) resetStepData(raw, base, s);
         // Track defaults: C3 / velocity 100 / note len 14 / 16 steps / 1× / 100%
         raw[base + DEFAULT_NOTE_OFFSET]        = 60;
         raw[base + DEFAULT_VELOCITY_OFFSET]    = 100;
@@ -1368,7 +1374,6 @@ var setStatus = AR.setStatus;
     const DEF_LFO    = [112,  4, 64, 41,  0,  0,  0, 64];  // LFO_SPEED..DEPTH @0x5E
 
     function buildDefaultKit() {
-      const AR_KIT_V5_SZ = 0x0A32;
       const kit = new Uint8Array(AR_KIT_V5_SZ);
 
       for (let t = 0; t < 12; t++) {
@@ -1420,18 +1425,12 @@ var setStatus = AR.setStatus;
         const base = 4 + t * AR_TRACK_V5_SZ;
         // Trig bits: 14 bits × 64 steps = 112 bytes
         for (let i = 0; i < 112; i++) raw[base + TRIG_BITS_OFFSET + i] = 0;
-        // Per-step arrays — 0xFF = unlocked / no condition / no value
-        for (let s = 0; s < AR_NUM_STEPS; s++) {
-          raw[base + NOTE_OFFSET          + s] = NOTE_CONDITION_BIT | NOTE_UNLOCKED;  // 0xFF
-          raw[base + VELOCITY_OFFSET      + s] = PLOCK_NO_VALUE;
-          raw[base + NOTE_LEN_OFFSET      + s] = PLOCK_NO_VALUE;
-          raw[base + MICRO_TIMING_OFFSET  + s] = 0;
-          raw[base + RETRIG_LENGTH_OFFSET + s] = PLOCK_NO_VALUE;
-          raw[base + RETRIG_RATE_OFFSET   + s] = PLOCK_NO_VALUE;
-          raw[base + RETRIG_VELO_OFFSET   + s] = PLOCK_NO_VALUE;
-          raw[base + SOUND_LOCK_OFFSET    + s] = SOUND_LOCK_NONE;
-        }
+        // Per-step arrays — same empty-step defaults as a new pattern
+        for (let s = 0; s < AR_NUM_STEPS; s++) resetStepData(raw, base, s);
       }
+      // Micro-timing was just zeroed: drop groove baselines so a later groove
+      // change can't write the old timing back.
+      if (AR.groove) AR.groove.resetAll();
       // Wipe all plock sequence slots
       for (let si = 0; si < NUM_PLOCK_SEQS; si++) {
         const b = PLOCK_SEQS_BASE + si * PLOCK_SEQ_SZ;
@@ -1493,43 +1492,18 @@ var setStatus = AR.setStatus;
     }
 
     // TRIG section: NOTE, VELO, LEN, PROB, then SYN/SMP/ENV/LFO
-    // Returns the trig condition index (0–56, see TRIG_COND_NAMES) if a per-step
-    // trig condition is set, or null if the step plays unconditionally.
-    // Condition bits are packed across notes/micro_timings/retrig_lengths/retrig_rates
-    // (see ar_pattern_track_get_step_trig_condition in pattern.c).
-    // When notes[s] bit 7 = 1 → no condition; bit 7 = 0 → has condition.
+    // Returns the trig condition (0–64 = TRIG_COND_NAMES index; 65–126 =
+    // undefined/damaged code) if a per-step condition is set, or null if the
+    // step plays unconditionally (value 127, see readTrigCondition).
     function getTrigCondition(trackBase, s) {
-      const noteRaw = S.pattern.raw[trackBase + NOTE_OFFSET + s];
-      if ((noteRaw & NOTE_CONDITION_BIT) !== 0) return null; // bit 7 = 1 → no condition
-      const microRaw  = S.pattern.raw[trackBase + MICRO_TIMING_OFFSET + s];
-      const retLenRaw = S.pattern.raw[trackBase + RETRIG_LENGTH_OFFSET + s];
-      const retRatRaw = S.pattern.raw[trackBase + RETRIG_RATE_OFFSET + s];
-      let r = 0;
-      r  = (noteRaw   & NOTE_CONDITION_BIT) >> 1;  // bit 6  (always 0 for valid conditions 0-56)
-      r |= (microRaw  & UTIME_UPPER_MASK)   >> 2;  // bits 5..4
-      r |= (retLenRaw & RETRIG_LEN_FLAG)    >> 4;  // bit 3
-      r |= (retRatRaw & RETRIG_RATE_FLAGS)  >> 5;  // bits 2..0
-      return r;
+      const v = readTrigCondition(S.pattern.raw, trackBase, s);
+      return v === TRIG_CONDITION_NONE ? null : v;
     }
 
-    // Write a 7-bit trig condition, distributing bits across 4 byte arrays.
-    // val=null clears the condition (sets notes bit 7 = 1, no condition).
+    // Write a trig condition; val=null clears it (writes 127 to all 7 bits).
     function setTrigCondition(trackBase, s, val) {
       if (!S.pattern.raw) return;
-      const nOff = trackBase + NOTE_OFFSET + s;
-      const mOff = trackBase + MICRO_TIMING_OFFSET + s;
-      const lOff = trackBase + RETRIG_LENGTH_OFFSET + s;
-      const rOff = trackBase + RETRIG_RATE_OFFSET + s;
-      if (val === null) {
-        // Clear condition: set notes bit 7 = 1
-        S.pattern.raw[nOff] = S.pattern.raw[nOff] | NOTE_CONDITION_BIT;
-        return;
-      }
-      // Distribute 7-bit value across scattered bits (matching C setter)
-      S.pattern.raw[nOff] = (S.pattern.raw[nOff] & ~NOTE_CONDITION_BIT) | ((val & TRIG_COND_NOTE_SHIFT_BIT) << 1);
-      S.pattern.raw[mOff] = (S.pattern.raw[mOff] & ~UTIME_UPPER_MASK)  | ((val & TRIG_COND_MICRO_BITS) << 2);
-      S.pattern.raw[lOff] = (S.pattern.raw[lOff] & ~RETRIG_LEN_FLAG)   | ((val & TRIG_COND_LEN_BIT) << 4);
-      S.pattern.raw[rOff] = (S.pattern.raw[rOff] & ~RETRIG_RATE_FLAGS) | ((val & TRIG_COND_RATE_BITS) << 5);
+      writeTrigCondition(S.pattern.raw, trackBase, s, val === null ? TRIG_CONDITION_NONE : val);
     }
 
     function buildTrigSection(t, s, flags) {
@@ -1555,7 +1529,7 @@ var setStatus = AR.setStatus;
       // Per-step trig condition overrides the track-level probability
       const trigCond   = getTrigCondition(trackBase, s);
       const probStr    = trigCond !== null
-        ? (TRIG_COND_NAMES[trigCond] ?? String(trigCond))
+        ? (TRIG_COND_NAMES[trigCond] ?? ('?' + trigCond))   // '?94' = undefined code, clear via TRK
         : (prob + '%');
       const probLocked = trigCond !== null;
 
@@ -1649,11 +1623,13 @@ var setStatus = AR.setStatus;
 
       // PROB: trig condition (0-64 = conditions, 65 = TRK = use track probability)
       const condCount = TRIG_COND_NAMES.length;  // 65 entries (0-64)
-      const probRawVal = probLocked ? trigCond : condCount;
+      // Undefined codes (65–126) sit at the 8:8 end of the slider so that one
+      // move right to TRK clears them.
+      const probRawVal = probLocked ? Math.min(trigCond, condCount - 1) : condCount;
       const probDispFn = (v) => v >= condCount ? (prob + '%') : (TRIG_COND_NAMES[v] ?? String(v));
       body.appendChild(makeParamRow('PROB', probStr, probLocked, {
         min: 0, max: condCount, rawVal: probRawVal,
-        initVal: probLocked ? trigCond : condCount,
+        initVal: probRawVal,
         displayFn: probDispFn,
         onChange: (v) => {
           if (v >= condCount) {
@@ -1674,10 +1650,9 @@ var setStatus = AR.setStatus;
       body.appendChild(makeParamRow('UTIME', utimeStr, microSigned !== 0, {
         min: -23, max: 23, rawVal: microSigned, displayFn: utimeDispFn, snap: 0,
         onChange: (v) => {
-          // Encode signed value into 6-bit field, preserve upper 2 bits
-          v = Math.max(-23, Math.min(23, v | 0));
-          const enc = v < 0 ? (v + 64) & UTIME_VALUE_MASK : v & UTIME_VALUE_MASK;
-          S.pattern.raw[trackBase + MICRO_TIMING_OFFSET + s] = (microRaw & UTIME_UPPER_MASK) | enc;
+          // Clamps to ±23, preserves the condition bits, and keeps an engaged
+          // groove's baseline in step so the edit survives later groove changes.
+          AR.groove.setStepMicro(t, s, v);
           refreshAfterEdit();
         },
       }));

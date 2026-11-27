@@ -182,8 +182,8 @@
         swingTicks = (meta.swingAmount / 50) * stepDur;
       }
 
-      let hitTick = Math.round(s * stepDur + microTicks + swingTicks);
-      if (hitTick < 0) hitTick = 0;
+      // May fall outside [0, loopTicks) — foldToLoop wraps it afterwards.
+      const hitTick = Math.round(s * stepDur + microTicks + swingTicks);
 
       // Velocity: per-step lock or track default, with accent boost.
       const veloLoc = raw[base + VELOCITY_OFFSET + s];
@@ -212,6 +212,8 @@
         const vOffSigned = vOffRaw > 127 ? vOffRaw - 256 : vOffRaw;
         const subDur = Math.max(MIN_GATE, Math.round(rateTicks * 0.9));
         for (let i = 0; i < numHits; i++) {
+          // A retrig longer than the loop would wrap onto its own earlier hits.
+          if (i * rateTicks >= loopTicks) break;
           const subTick = hitTick + Math.round(i * rateTicks);
           const scale   = Math.max(0, Math.min(1,
             1 + (i / Math.max(1, numHits - 1)) * (vOffSigned / 127)));
@@ -223,7 +225,31 @@
       }
     }
 
-    return events.length ? { events, loopTicks } : null;
+    return events.length ? { events: foldToLoop(events, loopTicks), loopTicks } : null;
+  }
+
+  // Fold every hit into one loop of the track, the way it sounds when the
+  // exported region loops: early micro-timing on step 1 lands at the end, and
+  // retrig hits or late steps past the end land at the start.  Then make the
+  // list monophonic — every event in a file is the same MIDI note, so a note
+  // still ringing when the next hit starts would have its note-off cut that
+  // next hit short (or, past the loop end, come before its own note-on).
+  function foldToLoop(events, loopTicks) {
+    const L = loopTicks;
+    const folded = events.map(e => ({ tick: ((e.tick % L) + L) % L, dur: e.dur, vel: e.vel }));
+    // Same instant (e.g. a wrapped retrig landing on a step hit): keep the louder.
+    folded.sort((a, b) => (a.tick - b.tick) || (b.vel - a.vel));
+    const out = [];
+    for (const e of folded) {
+      if (out.length && out[out.length - 1].tick === e.tick) continue;
+      out.push(e);
+    }
+    // End each note by the next hit, and the last one by the loop end.
+    for (let i = 0; i < out.length; i++) {
+      const end = (i + 1 < out.length) ? out[i + 1].tick : L;
+      out[i].dur = Math.max(1, Math.min(out[i].dur, end - out[i].tick));
+    }
+    return out;
   }
 
   // ─── Standard MIDI File writer ───────────────────────────────────────────
@@ -241,9 +267,10 @@
     const note = midiNote & 0x7F;
 
     // Flatten to on/off events with ordering: meta(0) < off(1) < on(2) at same tick.
+    // foldToLoop already keeps every note inside [0, loopTicks] and non-overlapping.
     const evs = [];
     for (const n of noteList.events) {
-      const off = Math.min(noteList.loopTicks, n.tick + n.dur);
+      const off = n.tick + n.dur;
       evs.push({ tick: n.tick, order: 2, bytes: [0x90 | ch, note, n.vel] });
       evs.push({ tick: off,    order: 1, bytes: [0x80 | ch, note, 0x40] });
     }

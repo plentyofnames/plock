@@ -254,17 +254,8 @@
 
   // ─── Trig condition decode & evaluation ─────────────────────────────────
   function getStepCondition(trk, s) {
-    const raw = AR.state.pattern.raw;
-    const noteRaw = raw[trk.notes + s];
-    if ((noteRaw & NOTE_CONDITION_BIT) !== 0) return null;
-    const microRaw  = raw[trk.micros + s];
-    const retLenRaw = raw[trk.retrigLens + s];
-    const retRatRaw = raw[trk.retrigRates + s];
-    let r = 0;
-    r |= (microRaw  & UTIME_UPPER_MASK)  >> 2;
-    r |= (retLenRaw & RETRIG_LEN_FLAG)   >> 4;
-    r |= (retRatRaw & RETRIG_RATE_FLAGS) >> 5;
-    return r;
+    const v = readTrigCondition(AR.state.pattern.raw, trk.base, s);
+    return v === TRIG_CONDITION_NONE ? null : v;
   }
 
   // Probability table for condition indices 0..21 (1%..100%)

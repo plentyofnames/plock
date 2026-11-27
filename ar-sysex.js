@@ -53,6 +53,51 @@
       return { data: new Uint8Array(out), checksum: chksum & 0x3FFF };
     }
 
+    // ─── Dump validation ─────────────────────────────────────────────────────
+    //
+    // Frame layout: F0 00 20 3C 07 <dev> <id> <verHi> <verLo> <objNr>
+    //               <encoded payload> <chkHi> <chkLo> <sizeHi> <sizeLo> F7
+    //   checksum = 14-bit sum of the encoded payload bytes (MSB bytes included)
+    //   size     = payload length + 5 (checksum, size and F7)
+    // Same rules buildSysexMessage writes and the AR checks on receive.
+    // Returns null when the frame is intact, or a short error message.
+    function checkSysexFrame(syx) {
+      const n = syx.length;
+      if (n < 16) return 'message too short';
+      if (syx[n - 1] !== SYSEX_END) return 'missing end byte';
+      let sum = 0;
+      for (let i = 10; i < n - 5; i++) sum += syx[i];
+      sum &= 0x3FFF;
+      const chk = (syx[n - 5] << 7) | syx[n - 4];
+      if (sum !== chk) return 'checksum mismatch (corrupted or truncated transfer)';
+      const size = (syx[n - 3] << 7) | syx[n - 2];
+      if (size !== n - 10) return 'length field mismatch (corrupted or truncated transfer)';
+      return null;
+    }
+
+    // Decoded sizes of the older firmware layouts (libanalogrytm *_V1..V4_SZ),
+    // so the error can say which firmware a dump came from.
+    const OLD_LAYOUT_SIZES = {
+      pattern: { 0x3386: 'FW1.0x', 0x3395: 'FW1.50–1.61' },
+      kit:     { 0x0A87: 'FW1.0x', 0x0A57: 'FW1.31', 0x0A79: 'FW1.45', 0x0A7A: 'FW1.50–1.61' },
+      sound:   { 168: 'FW1.50–1.61' },
+    };
+    const V5_SIZES = { pattern: AR_PATTERN_V5_SZ, kit: AR_KIT_V5_SZ, sound: AR_SOUND_V5_SZ };
+
+    // Check a decoded pattern/kit/sound has the FW1.70+ layout.  Older layouts
+    // put every field after the first track at different offsets, so editing
+    // and re-sending one would scramble it.  Returns null or an error message.
+    function checkRawLayout(kind, raw) {
+      const want = V5_SIZES[kind];
+      if (raw.length !== want) {
+        const fw = OLD_LAYOUT_SIZES[kind][raw.length];
+        return fw
+          ? kind + ' is in the ' + fw + ' format — re-save it on FW1.70 or newer'
+          : kind + ' has an unknown size (' + raw.length + ' bytes, expected ' + want + ')';
+      }
+      return null;
+    }
+
     // ─── Build complete sysex message from raw + metadata ────────────────────
 
     function buildSysexMessage(raw, meta) {

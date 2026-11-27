@@ -21,7 +21,9 @@
 // feel is first engaged; the written value is recomputed each change as
 //   clamp(baseline + applied_offset, ±23) ,
 // so the slider is continuous and reversible.  Trig-condition bits (7..6) are
-// preserved — only the low 6 bits are touched.
+// preserved — only the low 6 bits are touched.  Manual µT edits made while a
+// feel is engaged must go through AR.groove.setStepMicro, which folds them into
+// the baseline; otherwise the next recompute would overwrite them.
 //
 // Depends on: ar-state.js, ar-constants.js
 
@@ -83,10 +85,13 @@
   // ─── Anchor distance (signed steps to nearest anchor) ────────────────────
   function nearestAnchorDist(s, anchors) {
     if (anchors === 'quarters') return Math.round(s / 4) * 4 - s;
+    // Clave anchors repeat every 16-step bar: measure within the step's own bar
+    // (s runs 0–63), checking the neighbouring bars' anchors across the edges.
+    const local = s % 16;
     let best = 999;
     for (const a of CLAVE_ANCHORS) {
       for (let k = -1; k <= 1; k++) {
-        const d = (a + 16 * k) - s;
+        const d = (a + 16 * k) - local;
         if (Math.abs(d) < Math.abs(best)) best = d;
       }
     }
@@ -119,19 +124,22 @@
     return S.ui.groove[t];
   }
 
+  function low6ToSigned(v) { return (v & UTIME_SIGN_BIT) ? v - 64 : v; }
+  function clampUnit(v)    { return Math.max(-LIMIT, Math.min(LIMIT, v)); }
+
+  // Baseline = the manual (pre-groove) micro-timing per step, signed units.
+  // Signed storage lets a manual edit fold in exactly even when baseline +
+  // offset leaves the ±23 range (the written value is clamped, not the baseline).
   function captureBaseline(t) {
     const raw = S.pattern.raw;
     if (!raw) return;
     const base = 4 + t * AR_TRACK_V5_SZ;
     const st = ensure(t);
-    st.base = new Uint8Array(AR_NUM_STEPS);
+    st.base = new Int8Array(AR_NUM_STEPS);
     for (let s = 0; s < AR_NUM_STEPS; s++) {
-      st.base[s] = raw[base + MICRO_TIMING_OFFSET + s] & UTIME_VALUE_MASK;
+      st.base[s] = low6ToSigned(raw[base + MICRO_TIMING_OFFSET + s] & UTIME_VALUE_MASK);
     }
   }
-
-  function low6ToSigned(v) { return (v & UTIME_SIGN_BIT) ? v - 64 : v; }
-  function clampUnit(v)    { return Math.max(-LIMIT, Math.min(LIMIT, v)); }
 
   // Offset (µT units) the active template applies to step s, before strength=0 short-circuit.
   function templateOffset(tpl, s, t, amt) {
@@ -144,20 +152,25 @@
     return 0;
   }
 
+  // Offset (whole µT units) the track's current feel adds to step s.
+  function currentOffset(t, s) {
+    const st  = ensure(t);
+    const tpl = TEMPLATES[st.tpl] || TEMPLATES.none;
+    const active = st.tpl !== 'none' && tpl.kind && st.amt !== 0;
+    return active ? Math.round(templateOffset(tpl, s, t, st.amt)) : 0;
+  }
+
   // Recompute micro-timing bytes for track t from baseline + template.
   function apply(t) {
     const raw = S.pattern.raw;
     if (!raw) return;
     const st  = ensure(t);
-    const tpl = TEMPLATES[st.tpl] || TEMPLATES.none;
     const base = 4 + t * AR_TRACK_V5_SZ;
-    const active = st.tpl !== 'none' && tpl.kind && st.amt !== 0;
     for (let s = 0; s < AR_NUM_STEPS; s++) {
       const byte   = raw[base + MICRO_TIMING_OFFSET + s];
       const upper  = byte & UTIME_UPPER_MASK;            // preserve trig-condition bits
-      const bl     = st.base ? st.base[s] : (byte & UTIME_VALUE_MASK);
-      const add    = active ? Math.round(templateOffset(tpl, s, t, st.amt)) : 0;
-      const v      = clampUnit(low6ToSigned(bl) + add);
+      const bl     = st.base ? st.base[s] : low6ToSigned(byte & UTIME_VALUE_MASK);
+      const v      = clampUnit(bl + currentOffset(t, s));
       raw[base + MICRO_TIMING_OFFSET + s] = upper | (v & UTIME_VALUE_MASK);
     }
   }
@@ -189,6 +202,20 @@
       st.amt = Math.max(min, Math.min(100, val | 0));
       if (st.tpl !== 'none' && !st.base) captureBaseline(t);
       apply(t);
+    },
+
+    // Set one step's micro-timing by hand (signed units, clamped to ±23),
+    // preserving trig-condition bits.  With a feel engaged, the baseline is
+    // updated to (value − current offset) so the step stays exactly where it
+    // was put now and still follows later slider or template changes.
+    setStepMicro(t, s, val) {
+      const raw = S.pattern.raw;
+      if (!raw) return;
+      const v   = clampUnit(val | 0);
+      const off = 4 + t * AR_TRACK_V5_SZ + MICRO_TIMING_OFFSET + s;
+      raw[off] = (raw[off] & UTIME_UPPER_MASK) | (v & UTIME_VALUE_MASK);
+      const st = S.ui.groove && S.ui.groove[t];
+      if (st && st.base) st.base[s] = v - currentOffset(t, s);
     },
 
     // Zero all micro-timing on the track (preserving trig-condition bits) and

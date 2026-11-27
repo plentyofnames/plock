@@ -25,6 +25,9 @@
     <button id="btn-save-syx" disabled>Save .syx</button>
     <button id="btn-export-midi">Export MIDI</button>
     <span class="ctrl-sep"></span>
+    <button id="btn-undo" disabled title="Undo (⌘Z)">&#8630; Undo</button>
+    <button id="btn-redo" disabled title="Redo (⇧⌘Z)">&#8631; Redo</button>
+    <span class="ctrl-sep"></span>
     <button id="btn-refresh" disabled>Get from AR</button>
     <button id="btn-send" disabled>Send to AR</button>
     <span class="ctrl-sep"></span>
@@ -132,11 +135,12 @@
   <button id="btn-log" class="log-toggle">Show Log</button>
   <div id="log-panel" class="log-panel" hidden></div>
 
-  <script src="ar-state.js?v=36"></script>
+  <script src="ar-state.js?v=37"></script>
   <script src="ar-constants.js?v=36"></script>
   <script src="ar-sysex.js?v=36"></script>
   <script src="ar-groove.js?v=4"></script>
-  <script src="ar-editor.js?v=38"></script>
+  <script src="ar-history.js?v=1"></script>
+  <script src="ar-editor.js?v=39"></script>
   <script src="ar-midi.js?v=36"></script>
   <script src="ar-audio.js?v=36"></script>
   <script src="ar-export-midi.js?v=2"></script>

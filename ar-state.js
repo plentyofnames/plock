@@ -61,6 +61,8 @@ AR.loadPattern = function(raw, meta, name) {
   // Drop any per-track groove baselines — the new pattern's micro-timing
   // becomes the baseline again on next use.
   if (AR.groove) AR.groove.resetAll();
+  // New pattern → new undo history
+  if (AR.history) AR.history.reset();
   // Defer restart so callers can finish setting up plocks/kit first
   if (wasPlaying) Promise.resolve().then(function () { AR.audio.start(); });
 };

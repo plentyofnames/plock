@@ -1442,8 +1442,19 @@ var setStatus = AR.setStatus;
       setStatus('Pattern cleared');
     };
 
+    // Every edit ends here: mark dirty, record an undo step, redraw, persist.
     function refreshAfterEdit() {
       S.pattern.dirty = true;
+      if (AR.history) AR.history.commit();
+      rerender();
+      AR.saveSessionDebounced();
+      // After an edit, "New" is no longer a restore action
+      if (U.btnNew) U.btnNew.textContent = 'New';
+    }
+
+    // Redraw meta bar and grid, re-opening any open track/step panel.
+    function rerender() {
+      if (!S.pattern.raw) return;
       const had = S.ui.openPanel ? { t: S.ui.openPanel.t, s: S.ui.openPanel.s } : null;
       const hadTrack = S.ui.openTrackPanel ? { t: S.ui.openTrackPanel.t } : null;
       renderMeta();
@@ -1452,10 +1463,9 @@ var setStatus = AR.setStatus;
       // then step panel (above track settings).
       if (hadTrack) openTrackSettingsPanel(hadTrack.t);
       if (had) openStepPanel(had.t, had.s);
-      AR.saveSessionDebounced();
-      // After an edit, "New" is no longer a restore action
-      if (U.btnNew) U.btnNew.textContent = 'New';
     }
+    AR.rerender = rerender;
+    AR.refreshAfterEdit = refreshAfterEdit;
 
     // Map from PL_SW bit → corresponding PL_EN bit
     const PL_SW_TO_EN = {

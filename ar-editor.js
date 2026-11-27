@@ -887,6 +887,34 @@ var setStatus = AR.setStatus;
       closeBtn.textContent = '×';
       closeBtn.addEventListener('click', closeStepPanel);
       hdr.appendChild(title);
+
+      // Move the trig (with all its step data and locks) one step earlier or
+      // later; the panel follows it.  With linked editing on, the same move is
+      // replayed on the linked patterns (see ar-bank.js).
+      if (!beyond && AR.ops.occupied(S.pattern.raw, t, s)) {
+        const mv = document.createElement('span');
+        mv.className = 'sp-move';
+        for (const [label, by, tip] of [['◀', -1, 'Move trig one step earlier'], ['▶', 1, 'Move trig one step later']]) {
+          const b = document.createElement('button');
+          b.className = 'sp-move-btn';
+          b.textContent = label;
+          b.title = tip;
+          const to = s + by;
+          b.disabled = to < 0 || to >= AR_NUM_STEPS;
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const res = AR.applyOps([{ op: 'move', track: t + 1, from: s + 1, to: to + 1 }], { refresh: false });
+            if (res.changed) {
+              if (S.ui.openPanel) S.ui.openPanel.s = to;
+              refreshAfterEdit();
+            } else {
+              setStatus('Not moved: ' + (res.results[0].message || 'nothing to move'), 'err');
+            }
+          });
+          mv.appendChild(b);
+        }
+        hdr.appendChild(mv);
+      }
       hdr.appendChild(closeBtn);
       panel.appendChild(hdr);
 
@@ -1229,21 +1257,9 @@ var setStatus = AR.setStatus;
       U.metaEl.appendChild(buildMetaLine2(raw));
     }
 
-    // Reset one step's per-step bytes to the AR's empty-step defaults: no note,
-    // velocity or length lock, no micro-timing, default retrig length (0x2E)
-    // and rate (1/16), no retrig velocity offset, no sound lock — and trig
-    // condition 127 (none), whose bits live in the top of the note, µT and
-    // retrig bytes (0x80 / 0xC0 / 0x80 / 0xE0).
-    function resetStepData(raw, base, s) {
-      raw[base + NOTE_OFFSET          + s] = NOTE_CONDITION_BIT | NOTE_UNLOCKED;  // 0xFF
-      raw[base + VELOCITY_OFFSET      + s] = PLOCK_NO_VALUE;
-      raw[base + NOTE_LEN_OFFSET      + s] = PLOCK_NO_VALUE;
-      raw[base + MICRO_TIMING_OFFSET  + s] = 0xC0;    // µT 0 + condition bits
-      raw[base + RETRIG_LENGTH_OFFSET + s] = 0xAE;    // retrig length + condition bit
-      raw[base + RETRIG_RATE_OFFSET   + s] = 0xE9;    // retrig rate 1/16 + condition bits
-      raw[base + RETRIG_VELO_OFFSET   + s] = 0x00;    // no velocity offset
-      raw[base + SOUND_LOCK_OFFSET    + s] = SOUND_LOCK_NONE;
-    }
+    // Reset one step's per-step bytes to the AR's empty-step defaults (see
+    // AR.ops.resetStepBytesAt).
+    function resetStepData(raw, base, s) { AR.ops.resetStepBytesAt(raw, base, s); }
 
     // Build a fresh 13101-byte pattern buffer with sensible defaults so the
     // editor has something to show before the user loads or requests a pattern.
@@ -1752,117 +1768,28 @@ var setStatus = AR.setStatus;
       return makeSec('RETRIG', body);
     }
 
-    // Write a plock value into S.pattern.raw. Finds or allocates the plock sequence
-    // slot for the given track + param type. Deallocates if all steps become PLOCK_NO_VALUE.
-    // When deallocating, any fine companion in the adjacent slot is also cleaned up
-    // to prevent orphaned fine slots (which would corrupt the coarse+fine pairing).
+    // Plock writes go through AR.ops (ar-ops.js), shared with batch edits and
+    // the Claude adapter: slot allocation, fine companions (kept adjacent, the
+    // lock is relocated if needed), and freeing empty slots live there.
+    // val = PLOCK_NO_VALUE clears the lock (coarse and fine).
     function writePlock(t, pt, s, val) {
       if (!S.pattern.raw) return;
-      // Clamp: 0-127 for parameter values, or PLOCK_NO_VALUE (0xFF) to clear
-      if (val !== PLOCK_NO_VALUE) val = Math.max(0, Math.min(127, val | 0));
-      const end = PLOCK_SEQS_BASE + NUM_PLOCK_SEQS * PLOCK_SEQ_SZ;
-      if (S.pattern.raw.length < end) return;
-
-      // Find existing slot for this track + param type
-      let slotBase = -1;
-      let slotIdx  = -1;
-      let freeBase = -1;
-      for (let si = 0; si < NUM_PLOCK_SEQS; si++) {
-        const base = PLOCK_SEQS_BASE + si * PLOCK_SEQ_SZ;
-        if (S.pattern.raw[base] === pt && S.pattern.raw[base + 1] === t) { slotBase = base; slotIdx = si; break; }
-        if (freeBase < 0 && S.pattern.raw[base] === PLOCK_TYPE_UNUSED) freeBase = base;
-      }
-
-      if (slotBase >= 0) {
-        // Existing slot — write the value
-        S.pattern.raw[slotBase + 2 + s] = val;
-        // If all steps are now empty, deallocate the slot
-        let allEmpty = true;
-        for (let i = 0; i < AR_NUM_STEPS; i++) {
-          if (S.pattern.raw[slotBase + 2 + i] !== PLOCK_NO_VALUE) { allEmpty = false; break; }
-        }
-        if (allEmpty) {
-          S.pattern.raw[slotBase] = PLOCK_TYPE_UNUSED;
-          S.pattern.raw[slotBase + 1] = PLOCK_TYPE_UNUSED;
-          // Also deallocate any fine companion in the next slot to prevent orphans
-          const nextSi = slotIdx + 1;
-          if (nextSi < NUM_PLOCK_SEQS) {
-            const nb = PLOCK_SEQS_BASE + nextSi * PLOCK_SEQ_SZ;
-            if (S.pattern.raw[nb] === PLOCK_FINE_FLAG && S.pattern.raw[nb + 1] === PLOCK_FINE_FLAG) {
-              S.pattern.raw[nb] = PLOCK_TYPE_UNUSED;
-              S.pattern.raw[nb + 1] = PLOCK_TYPE_UNUSED;
-            }
-          }
-        }
-      } else if (val !== PLOCK_NO_VALUE && freeBase >= 0) {
-        // Allocate new slot
-        S.pattern.raw[freeBase] = pt;
-        S.pattern.raw[freeBase + 1] = t;
-        for (let i = 0; i < AR_NUM_STEPS; i++) S.pattern.raw[freeBase + 2 + i] = PLOCK_NO_VALUE;
-        S.pattern.raw[freeBase + 2 + s] = val;
-      }
-      // else: no slot found and val is cleared — nothing to do
+      if (val === PLOCK_NO_VALUE) { AR.ops.clearLock(S.pattern.raw, t, s, pt); return; }
+      const err = AR.ops.setLock(S.pattern.raw, t, s, pt, val);
+      if (err) setStatus('Lock not set: ' + err, 'err');
     }
 
-    // Clear the fine companion value for a single step.  Deallocates the fine
-    // slot if all its steps become empty.
-    // IMPORTANT: call BEFORE writePlock when clearing a coarse value — if
-    // writePlock deallocates the coarse slot first, the fine companion becomes
-    // orphaned (type/track 0x80 with no preceding coarse to pair with).
+    // Clear only the fine part of a lock.
     function clearPlockFine(t, pt, s) {
       if (!S.pattern.raw) return;
-      for (let si = 0; si < NUM_PLOCK_SEQS; si++) {
-        const base = PLOCK_SEQS_BASE + si * PLOCK_SEQ_SZ;
-        if (S.pattern.raw[base] === pt && S.pattern.raw[base + 1] === t) {
-          // Found coarse slot; check if next slot is a fine companion
-          const nextSi = si + 1;
-          if (nextSi < NUM_PLOCK_SEQS) {
-            const nb = PLOCK_SEQS_BASE + nextSi * PLOCK_SEQ_SZ;
-            if (S.pattern.raw[nb] === PLOCK_FINE_FLAG && S.pattern.raw[nb + 1] === PLOCK_FINE_FLAG) {
-              S.pattern.raw[nb + 2 + s] = PLOCK_NO_VALUE;
-              let allEmpty = true;
-              for (let i = 0; i < AR_NUM_STEPS; i++) {
-                if (S.pattern.raw[nb + 2 + i] !== PLOCK_NO_VALUE) { allEmpty = false; break; }
-              }
-              if (allEmpty) { S.pattern.raw[nb] = PLOCK_TYPE_UNUSED; S.pattern.raw[nb + 1] = PLOCK_TYPE_UNUSED; }
-            }
-          }
-          break;
-        }
-      }
+      AR.ops.setFine(S.pattern.raw, t, s, pt, null);
     }
 
-    // Write a fine value to the fine companion of a coarse plock.
-    // If the companion slot doesn't exist yet, it is created in slot N+1
-    // (requires that slot to be free).  If slot N+1 is occupied by another
-    // coarse plock, the fine value is silently dropped — this matches the AR's
-    // own behaviour when plock slots are exhausted.
+    // Set the fine part of a lock whose coarse value is already written.
     function writePlockFine(t, pt, s, fineVal) {
       if (!S.pattern.raw) return;
-      fineVal = Math.max(0, Math.min(127, fineVal | 0));
-      // Find coarse slot
-      for (let si = 0; si < NUM_PLOCK_SEQS; si++) {
-        const base = PLOCK_SEQS_BASE + si * PLOCK_SEQ_SZ;
-        if (S.pattern.raw[base] !== pt || S.pattern.raw[base + 1] !== t) continue;
-
-        // Found coarse at si — check si+1 for companion
-        const nextSi = si + 1;
-        if (nextSi >= NUM_PLOCK_SEQS) return;
-        const nb = PLOCK_SEQS_BASE + nextSi * PLOCK_SEQ_SZ;
-
-        if (S.pattern.raw[nb] === PLOCK_FINE_FLAG && S.pattern.raw[nb + 1] === PLOCK_FINE_FLAG) {
-          // Companion exists — update step value
-          S.pattern.raw[nb + 2 + s] = fineVal;
-        } else if (S.pattern.raw[nb] === PLOCK_TYPE_UNUSED) {
-          // Next slot free — create companion
-          S.pattern.raw[nb] = PLOCK_FINE_FLAG;
-          S.pattern.raw[nb + 1] = PLOCK_FINE_FLAG;
-          for (let i = 0; i < AR_NUM_STEPS; i++) S.pattern.raw[nb + 2 + i] = PLOCK_NO_VALUE;
-          S.pattern.raw[nb + 2 + s] = fineVal;
-        }
-        // else: next slot occupied by another plock — can't create companion
-        return;
-      }
+      const err = AR.ops.setFine(S.pattern.raw, t, s, pt, Math.max(0, Math.min(127, fineVal | 0)));
+      if (err) setStatus('Fine value not set: ' + err, 'err');
     }
 
     // Compute LFO effective speed label from current raw data

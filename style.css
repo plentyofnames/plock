@@ -605,6 +605,10 @@ button:disabled { opacity: 0.35; cursor: default; }
 }
 .sp-close:hover { color: var(--fg); border: none; }
 
+/* Move-trig buttons in the step panel header */
+.sp-move { margin-left: auto; margin-right: 8px; display: inline-flex; gap: 3px; }
+.sp-move-btn { padding: 1px 7px; font-size: 0.95em; letter-spacing: 0; }
+
 .sp-sections {
   display: flex;
   gap: 6px;

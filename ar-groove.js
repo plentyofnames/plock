@@ -218,6 +218,15 @@
       if (st && st.base) st.base[s] = v - currentOffset(t, s);
     },
 
+    // Fold a step's current µT byte into an engaged groove's baseline, after
+    // something other than setStepMicro changed it (AR.applyOps: move, micro…).
+    syncStep(t, s) {
+      const st = S.ui.groove && S.ui.groove[t];
+      if (!st || !st.base || !S.pattern.raw) return;
+      const byte = S.pattern.raw[4 + t * AR_TRACK_V5_SZ + MICRO_TIMING_OFFSET + s];
+      st.base[s] = low6ToSigned(byte & UTIME_VALUE_MASK) - currentOffset(t, s);
+    },
+
     // Zero all micro-timing on the track (preserving trig-condition bits) and
     // clear the groove state — a clean slate.
     resetMicro(t) {

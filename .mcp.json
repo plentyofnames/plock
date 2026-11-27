@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "plock": {
+      "command": "/opt/homebrew/bin/conda",
+      "args": ["run", "--no-capture-output", "-n", "claude", "python", "tools/plock_mcp.py"]
+    }
+  }
+}

@@ -888,3 +888,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 .bank-pad.st-written::after  { background: #5cb85c; }
 .bank-pad.st-mismatch::after { background: #d98c2b; }
 .bank-pad.st-error::after    { background: #d9534f; }
+
+/* Claude link toggle */
+#btn-claude.claude-wait { border-color: #8a6d3b; color: #d9a54a; }
+#btn-claude.claude-on   { border-color: #5cb85c; color: #5cb85c; }

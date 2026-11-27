@@ -265,6 +265,28 @@
   });
   function slotName(k) { return patternSlotName(k); }
 
+  test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {
+    const B = AR.state.bank;
+    try {
+      AR.bank.addFromFile(0, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.addFromFile(1, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.afterFileLoad(true);
+      eq(AR.state.pattern.name, 'A01');
+      const out = Plock.apply({ slots: ['A01', 'A02', 'A09'], ops: [{ op: 'trig', track: 'OH', step: 3, on: true }] });
+      eq(out.map(o => [o.slot, o.changed]), [['A01', true], ['A02', true], ['A09', false]]);
+      ok(/not loaded/.test(out[2].error));
+      ok(O.isOn(AR.bank.view(1).raw, 9, 2), 'A02 edited');
+      eq(Plock.describe({ slot: 'A02' }).tracks[9].trigs, [{ step: 3 }]);
+      Plock.undo();
+      ok(!O.isOn(AR.bank.view(0).raw, 9, 2) && !O.isOn(AR.bank.view(1).raw, 9, 2), 'both undone');
+      const dry = Plock.apply({ slots: ['A02'], dryRun: true, ops: [{ op: 'clear', track: 'OH', step: 3 }] });
+      eq(dry[0].results[0].status, 'skipped');
+      eq(Plock.status().open, 'A01');
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+    }
+  });
+
   Promise.all(groups).then(() => {
     AR.newPattern();
     const failed = results.filter(r => !r.ok);

@@ -208,7 +208,9 @@
   AR.history.onCommit = (before, after, link) => {
     const pending = AR.ops.pending;
     AR.ops.pending = null;
-    if (link) replayOnFollowers(before, after, pending, link);
+    // Replay only for 'Link edits' — a multi-slot apply from the Claude
+    // adapter also uses link ids (for joint undo) but has already edited each slot.
+    if (link && B.linked) replayOnFollowers(before, after, pending, link);
     render();
   };
 

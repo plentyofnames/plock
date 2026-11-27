@@ -486,6 +486,9 @@
     // Sysex IDs for stored sound pool
     const AR_SYSEX_DUMP_ID_SOUND    = 0x53;
     const AR_SYSEX_REQUEST_ID_SOUND = 0x63;
+    // Requests for stored (bank) objects — replies use the stored dump IDs
+    const AR_SYSEX_REQUEST_ID_KIT     = 0x62;
+    const AR_SYSEX_REQUEST_ID_PATTERN = 0x64;
 
     // Sysex IDs for settings (contains project BPM at 0x04-0x05)
     const AR_SYSEX_DUMP_ID_SETTINGS  = 0x56;

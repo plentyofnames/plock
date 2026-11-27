@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Plock — Analog Rytm Pattern Editor</title>
-  <link rel="stylesheet" href="style.css?v=40">
+  <link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 
@@ -36,6 +36,8 @@
     <input type="file" id="syx-file" accept=".syx" hidden>
   </div>
   <div id="status">Not connected</div>
+
+  <div id="bank-panel" class="bank-panel"></div>
 
   <div id="pattern-meta"></div>
 
@@ -135,16 +137,17 @@
   <button id="btn-log" class="log-toggle">Show Log</button>
   <div id="log-panel" class="log-panel" hidden></div>
 
-  <script src="ar-state.js?v=37"></script>
-  <script src="ar-constants.js?v=36"></script>
+  <script src="ar-state.js?v=38"></script>
+  <script src="ar-constants.js?v=37"></script>
   <script src="ar-sysex.js?v=36"></script>
   <script src="ar-groove.js?v=5"></script>
   <script src="ar-history.js?v=1"></script>
   <script src="ar-ops.js?v=1"></script>
   <script src="ar-editor.js?v=40"></script>
-  <script src="ar-midi.js?v=36"></script>
+  <script src="ar-midi.js?v=37"></script>
   <script src="ar-audio.js?v=36"></script>
   <script src="ar-export-midi.js?v=2"></script>
+  <script src="ar-bank.js?v=1"></script>
   <script>
     if (window.self !== window.top && /plentyofnames\.github\.io|plentyofnam\.es/.test(document.referrer)) {
       var sl = document.getElementById('social-links');

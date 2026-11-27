@@ -275,6 +275,76 @@ function decodeDump(kind, syx) {
   return raw;
 }
 
+// ─── Request queue for stored objects ────────────────────────────────────
+// Bank patterns and stored kits are fetched one request at a time; the reply
+// is matched by dump ID and object number and handed back to the caller (it
+// never replaces the open pattern).  A request is re-sent once on timeout.
+const REQ_IDS = {
+  pattern: { req: AR_SYSEX_REQUEST_ID_PATTERN, dump: AR_SYSEX_DUMP_ID_PATTERN },
+  kit:     { req: AR_SYSEX_REQUEST_ID_KIT,     dump: AR_SYSEX_DUMP_ID_KIT },
+};
+const reqQueue = [];
+let reqInflight = null;
+
+function storedRequestMsg(reqId, nr) {
+  return new Uint8Array([
+    SYSEX_START, 0x00, AR_ELEKTRON_MFR_1, AR_ELEKTRON_MFR_2, AR_PRODUCT_ID,
+    0x00, reqId, 0x01, 0x01, nr & 0x7F, 0x00, 0x00, 0x00, 0x05, SYSEX_END,
+  ]);
+}
+
+function pumpQueue() {
+  if (reqInflight || !reqQueue.length) return;
+  if (!S.midi.output) {
+    for (const r of reqQueue.splice(0)) r.reject(new Error('not connected to a Rytm'));
+    return;
+  }
+  reqInflight = reqQueue.shift();
+  sendInflight();
+}
+
+function sendInflight() {
+  const r = reqInflight;
+  r.tries++;
+  try {
+    S.midi.output.send(storedRequestMsg(REQ_IDS[r.kind].req, r.nr));
+  } catch (e) {
+    finishInflight(new Error('MIDI send failed: ' + e.message));
+    return;
+  }
+  r.timer = setTimeout(() => {
+    if (reqInflight !== r) return;
+    if (r.tries < 2) sendInflight();
+    else finishInflight(new Error('no reply from the Rytm for ' + r.kind + ' ' + (r.nr + 1)));
+  }, r.timeout);
+}
+
+function finishInflight(err, value) {
+  const r = reqInflight;
+  if (!r) return;
+  reqInflight = null;
+  clearTimeout(r.timer);
+  if (err) r.reject(err); else r.resolve(value);
+  pumpQueue();
+}
+
+// Fetch a stored object: kind 'pattern' (nr 0–127 = A01…H16) or 'kit'
+// (nr 0–127).  Resolves to { raw, syx }; rejects when not connected, on
+// timeout, or when the dump fails validation.
+AR.midiRequest = function (kind, nr, opts) {
+  return new Promise((resolve, reject) => {
+    reqQueue.push({ kind, nr, resolve, reject, tries: 0, timeout: (opts && opts.timeout) || 3000 });
+    pumpQueue();
+  });
+};
+
+// Send a complete SysEx message (e.g. a pattern dump to a slot).
+AR.midiSend = function (syx) {
+  if (!S.midi.output) throw new Error('not connected to a Rytm');
+  S.midi.output.send(syx);
+};
+AR.midiConnected = function () { return !!S.midi.output; };
+
 // Refresh once the last requested pool sound has arrived from the device.
 function onSoundPoolComplete() {
   if (!S.pattern.raw) return;
@@ -302,6 +372,26 @@ function handleSysex(syx, fromFile) {
   const dumpId = syx[6];
   const kind   = dumpKind(dumpId);
   if (!kind) return null;
+
+  // ── Reply to a queued request (bank pattern / kit): goes to the caller,
+  //    not into the editor.
+  if (!fromFile && reqInflight && dumpId === REQ_IDS[reqInflight.kind].dump && syx[9] === reqInflight.nr) {
+    const raw = decodeDump(kind, syx);
+    if (raw) finishInflight(null, { raw, syx: syx.slice() });
+    else finishInflight(new Error(kind + ' ' + reqInflight.nr + ' was rejected (see log)'));
+    return kind;
+  }
+
+  // ── Stored (bank) pattern from a .syx file: into the bank working set,
+  //    so a file with a whole bank fills the bank browser.
+  if (fromFile && dumpId === AR_SYSEX_DUMP_ID_PATTERN && AR.bank) {
+    const raw = decodeDump(kind, syx);
+    if (!raw) return null;
+    AR.bank.addFromFile(syx[9], raw, {
+      devId: syx[5], dumpId: syx[6], verHi: syx[7], verLo: syx[8], objNr: syx[9],
+    });
+    return 'bankPattern';
+  }
 
   // ── Sound pool dump ──────────────────────────────────────────────────
   if (kind === 'sound') {
@@ -515,7 +605,10 @@ AR.midiInit = function() {
       }
       // A pattern-only file borrows the connected Rytm's sound pool so sound
       // locks still resolve.  A bundle with its own sounds is kept as-is.
-      if (got.has('pattern') && !got.has('sound') && S.midi.output) {
+      // Stored patterns from the file went into the bank browser; open the
+      // first one unless the file also had a workbuffer pattern.
+      if (got.has('bankPattern') && AR.bank) AR.bank.afterFileLoad(!got.has('pattern'));
+      if ((got.has('pattern') || got.has('bankPattern')) && !got.has('sound') && S.midi.output) {
         requestAllSoundPool();
       }
       if (got.size > 0) AR.saveSession();

@@ -45,6 +45,9 @@ AR.state = {
 
 // ─── State mutation helpers ──────────────────────────────────────────────────
 AR.loadPattern = function(raw, meta, name) {
+  // An open bank slot keeps its edits in the bank working set; the pattern
+  // loaded here becomes the workbuffer entry.
+  if (AR.bank) AR.bank.beforeExternalLoad();
   // Restart audio preview so it picks up the new pattern buffer
   // (cached trigBits subarrays point to the old Uint8Array)
   var wasPlaying = AR.audio && AR.audio._state && AR.audio._state.playing;

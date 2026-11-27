@@ -159,6 +159,112 @@
 
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
+  // ── Bank editing against a fake Rytm ──
+  // The fake answers stored pattern (0x64) and kit (0x62) requests and stores
+  // pattern dumps (0x54) sent to slots — through handleSysex, the same path
+  // real replies take.  confirm() and file downloads are stubbed for the run.
+  function FakeRytm(blank, kit) {
+    const patterns = new Map(), sent = [];
+    for (let i = 0; i < 128; i++) patterns.set(i, blank.slice());
+    const reply = (syx) => setTimeout(() => handleSysex(syx, false), 2);
+    return {
+      patterns, sent,
+      output: {
+        send(msg) {
+          msg = Uint8Array.from(msg); sent.push(msg);
+          const id = msg[6], nr = msg[9];
+          if (id === 0x64) reply(buildSysexMessage(patterns.get(nr), { devId: 0, dumpId: 0x54, verHi: 1, verLo: 1, objNr: nr }));
+          else if (id === 0x62) reply(buildSysexMessage(kit, { devId: 0, dumpId: 0x52, verHi: 1, verLo: 1, objNr: nr }));
+          else if (id === 0x54) patterns.set(nr, decodeSysex7to8(msg));
+        },
+      },
+    };
+  }
+
+  test('bank: fetch, linked move + lock, undo together, write to test bank, copy back, write in place', async () => {
+    const S = AR.state, B = S.bank;
+    const kit = S.pattern.kit.slice();
+    const fake = FakeRytm(blank, kit);
+    // A01–A03 on the "Rytm": CH trig on step 5 with different velocities; A02
+    // and A03 get extra locks first so their slot tables differ from A01's.
+    for (let i = 0; i < 3; i++) {
+      const r = fake.patterns.get(i);
+      O.apply(r, [{ op: 'trig', track: 'CH', step: 5, on: true }, { op: 'velocity', track: 'CH', step: 5, value: 60 + i * 10 }]);
+      for (let k = 0; k < i * 2; k++) O.setLock(r, 1, 0, 0x10 + k, 5);
+    }
+    const realOut = S.midi.output, realConfirm = window.confirm, realURL = URL.createObjectURL;
+    const downloads = [];
+    S.midi.output = fake.output;
+    window.confirm = () => true;
+    URL.createObjectURL = (b) => { downloads.push(b); return 'blob:test'; };
+    const realClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {};
+    try {
+      B.bank = 0;
+      ok(await AR.bank.fetchSlots([0, 1, 2]), 'fetch ok');
+      ok(AR.bank.has(0) && AR.bank.has(2) && !AR.bank.edited(1), 'fetched and clean');
+      AR.bank.activate(0);
+      eq(S.pattern.name, 'A01');
+      B.selected = new Set([0, 1, 2]); B.linked = true;
+
+      // linked move (ops path) and linked lock (diff path)
+      AR.applyOps([{ op: 'move', track: 'CH', from: 5, to: 6 }]);
+      writePlock(8, 0x14, 5, 90); AR.refreshAfterEdit();
+      for (const k of [1, 2]) {
+        const raw = AR.bank.view(k).raw;
+        ok(O.isOn(raw, 8, 5) && !O.isOn(raw, 8, 4), slotName(k) + ' trig moved');
+        eq(O.getField(raw, 8, 5, 'velocity'), 60 + k * 10, slotName(k) + ' kept its own velocity');
+        eq(O.getLock(raw, 8, 5, 0x14), { value: 90, fine: null }, slotName(k) + ' got the lock');
+        ok(AR.bank.edited(k), slotName(k) + ' marked edited');
+      }
+      // undo twice: lock, then move — on all three
+      AR.history.undo(); AR.history.undo();
+      for (const k of [0, 1, 2]) {
+        const raw = AR.bank.view(k).raw;
+        ok(O.isOn(raw, 8, 4) && !O.isOn(raw, 8, 5) && !O.getLock(raw, 8, 5, 0x14), slotName(k) + ' back to original');
+        ok(!AR.bank.edited(k), slotName(k) + ' clean again');
+      }
+      AR.history.redo(); AR.history.redo();
+      ok(O.getLock(AR.bank.view(2).raw, 8, 5, 0x14), 'redo reaches followers');
+
+      // write A01–A03 → H01–H03
+      B.linked = false;
+      await AR.bank.writeToTestBank();
+      eq(downloads.length, 1, 'backup downloaded before writing');
+      for (const k of [0, 1, 2]) {
+        ok(AR.history.sameBytes(fake.patterns.get(112 + k), AR.bank.view(k).raw), 'H0' + (k + 1) + ' holds A0' + (k + 1));
+        ok(O.isOn(fake.patterns.get(k), 8, 4), 'original A0' + (k + 1) + ' untouched');
+      }
+      eq([...B.staged.keys()], [112, 113, 114]);
+      eq(AR.bank.view(112).writeState, 'written');
+
+      // tweak H02 "on the hardware", then copy back
+      O.apply(fake.patterns.get(113), [{ op: 'trig', track: 'BD', step: 1, on: true }]);
+      B.selected.clear();
+      await AR.bank.copyTestBack();
+      eq(downloads.length, 2, 'second backup');
+      ok(O.isOn(fake.patterns.get(1), 0, 0), 'A02 got the hardware tweak');
+      ok(O.getLock(fake.patterns.get(2), 8, 5, 0x14), 'A03 got the edit');
+      eq(B.staged.size, 0);
+      ok(!AR.bank.edited(1) && O.isOn(AR.bank.view(1).raw, 0, 0), 'local A02 updated and clean');
+
+      // write in place: open slot only
+      AR.bank.activate(2);
+      AR.applyOps([{ op: 'trig', track: 'SD', step: 9, on: true }]);
+      ok(AR.bank.edited(2));
+      await AR.bank.writeInPlace();
+      ok(O.isOn(fake.patterns.get(2), 1, 8), 'A03 written in place');
+      ok(!AR.bank.edited(2), 'A03 clean after write');
+      // a pattern with a different kit number than the edit source keeps its own
+      eq(fake.patterns.get(2)[KIT_NUMBER_OFFSET], blank[KIT_NUMBER_OFFSET]);
+    } finally {
+      S.midi.output = realOut; window.confirm = realConfirm; URL.createObjectURL = realURL;
+      HTMLAnchorElement.prototype.click = realClick;
+      B.selected.clear(); B.linked = false; B.staged.clear(); B.entries.clear(); B.active = 'wb';
+    }
+  });
+  function slotName(k) { return patternSlotName(k); }
+
   Promise.all(groups).then(() => {
     AR.newPattern();
     const failed = results.filter(r => !r.ok);

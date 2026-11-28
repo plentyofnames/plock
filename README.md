@@ -111,12 +111,15 @@ Rytm and edit in the browser; it cannot send or write to the Rytm.
 ### Studio page (password)
 
 `studio.html` is `plock.html` with the adapter switched on, stored encrypted
-(AES-GCM, key from the password via PBKDF2). Build it — the password is asked
-at the prompt and never stored — and commit the result:
+(AES-GCM, key from the password via PBKDF2). Build it and commit the result:
 
     conda run --no-capture-output -n claude python tools/build_studio.py
 
-Rebuild whenever `plock.html` changes (JS-only changes need no rebuild).
+The password is kept in `.studio-password` in the repo root (git-ignored): the
+first build generates a random one, later builds reuse it (`--new-password`
+for a fresh one, `--set-password` to type your own). Rebuild whenever
+`plock.html` changes (JS-only changes need no rebuild); each rebuild asks
+remembered browsers for the password once more.
 "Remember on this device" keeps the key in the browser; `studio.html?logout`
 forgets it. The password hides the page, not the code: the JavaScript is
 public like the rest of this repo, and the adapter only talks to a server on

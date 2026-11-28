@@ -17,13 +17,18 @@ changes to the .js files need no rebuild. Commit the resulting studio.html.
 
     conda run --no-capture-output -n claude python tools/build_studio.py
 
-The password is asked for twice at the prompt and never written anywhere.
-(PLOCK_STUDIO_PASSWORD in the environment skips the prompt — for tests only.)
+The password lives in .studio-password in the repo root (git-ignored, mode
+600). The first build generates a strong random one there; later builds reuse
+it, so a rebuild needs no input. Options:
+    --new-password   generate a fresh random password (old remembered logins stop working)
+    --set-password   type your own at the prompt (saved to .studio-password)
+PLOCK_STUDIO_PASSWORD in the environment overrides everything (tests).
 """
 
 from __future__ import annotations
 
 import base64
+import argparse
 import getpass
 import hashlib
 import json
@@ -36,6 +41,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ITERATIONS = 600_000
 ROOT = Path(__file__).resolve().parent.parent
+PASSWORD_FILE = ROOT / ".studio-password"
 
 GATE = """<!DOCTYPE html>
 <html lang="en">
@@ -128,12 +134,27 @@ def main() -> int:
         return 1
     inner = src.replace(marker, marker + "\n  <script>window.PLOCK_ADAPTER = true;</script>", 1)
 
+    ap = argparse.ArgumentParser(description="Build the password-protected studio.html")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--new-password", action="store_true", help="generate a fresh random password")
+    g.add_argument("--set-password", action="store_true", help="type your own password")
+    args = ap.parse_args()
+
     password = os.environ.get("PLOCK_STUDIO_PASSWORD")
     if not password:
-        password = getpass.getpass("Studio password: ")
-        if password != getpass.getpass("Again: "):
-            print("Passwords differ — nothing written.", file=sys.stderr)
-            return 1
+        if args.set_password:
+            password = getpass.getpass("Studio password: ")
+            if password != getpass.getpass("Again: "):
+                print("Passwords differ — nothing written.", file=sys.stderr)
+                return 1
+        elif args.new_password or not PASSWORD_FILE.exists():
+            password = secrets.token_urlsafe(15)          # ~120 bits
+        else:
+            password = PASSWORD_FILE.read_text(encoding="utf-8").strip()
+        if args.set_password or args.new_password or not PASSWORD_FILE.exists():
+            PASSWORD_FILE.write_text(password + "\n", encoding="utf-8")
+            PASSWORD_FILE.chmod(0o600)
+            print(f"Password saved to {PASSWORD_FILE} (git-ignored).")
     if len(password) < 8:
         print("Use at least 8 characters — nothing written.", file=sys.stderr)
         return 1

@@ -6,3 +6,6 @@ __pycache__/
 libanalogrytm/
 generate_test_syx.py
 test_pattern.syx
+
+# Password for studio.html (see tools/build_studio.py) — never commit
+.studio-password

@@ -24,6 +24,9 @@ body {
   width: fit-content;
 }
 
+/* Studio page (studio.html): no title or link lines — just the editor */
+html.studio h1, html.studio .subtitle { display: none; }
+
 h1 {
   color: var(--accent);
   font-size: 1.1em;

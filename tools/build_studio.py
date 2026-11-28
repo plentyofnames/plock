@@ -132,7 +132,9 @@ def main() -> int:
     if src.count(marker) != 1:
         print("plock.html: expected exactly one <head>", file=sys.stderr)
         return 1
-    inner = src.replace(marker, marker + "\n  <script>window.PLOCK_ADAPTER = true;</script>", 1)
+    # Adapter on; html.studio hides the title and link lines (style.css).
+    inner = src.replace(marker, marker + "\n  <script>window.PLOCK_ADAPTER = true; "
+                        "document.documentElement.classList.add('studio');</script>", 1)
 
     ap = argparse.ArgumentParser(description="Build the password-protected studio.html")
     g = ap.add_mutually_exclusive_group()

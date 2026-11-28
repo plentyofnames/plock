@@ -17,7 +17,8 @@ buttons. Never say the Rytm was changed.
 1. `plock_status` — what's open and loaded, whether the Rytm is connected.
    If it says Plock isn't connected: ask the user to open Plock (local:
    `http://localhost:8765/plock.html` via the `pattern-viewer` launch config, or the
-   published site) and click **Claude link** in the toolbar.
+   password-protected `studio.html` on the site — the public `plock.html` has no
+   adapter) and click **Claude** in the toolbar; it shows ● when connected.
 2. Load what you need: `plock_fetch(["A01", …])` reads stored slots from the
    Rytm (read-only, keeps slots with unsaved edits). `plock_open(slot)` shows one
    in the editor.

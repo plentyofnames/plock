@@ -64,7 +64,8 @@ label to edit its defaults.
 - `ar-history.js` — undo/redo snapshots
 - `ar-ops.js` — pattern edit operations, JSON op vocabulary, diff/replay, readable JSON view
 - `ar-bank.js` — bank working set, bank browser, linked edits, writing to slots
-- `ar-bridge.js` — `window.Plock` API and the "Claude link" WebSocket bridge
+- `ar-bridge.js` — `window.Plock` API and the "Claude" WebSocket bridge (local copies and studio page only)
+- `tools/build_studio.py` — builds the password-protected `studio.html`
 - `ar-groove.js` — per-track micro-timing groove templates
 - `ar-export-midi.js` — per-track MIDI file export
 - `tools/plock_mcp.py` — MCP server for Claude Code (bridge to the page)
@@ -72,21 +73,55 @@ label to edit its defaults.
 
 ## Claude adapter
 
+The **Claude** button (and `ar-bridge.js` behind it) only appears on local
+copies (`localhost`, `file://`) and on the password-protected studio page —
+never on the public `plock.html`.
+
 1. Install the server's dependencies (once): `pip install "mcp>=2" "websockets>=13"`
    (this repo's `.mcp.json` runs it in the `claude` conda env — adjust the
    command if your Python lives elsewhere).
-2. Open Claude Code in this repo; it offers to enable the `plock` server from
-   `.mcp.json`.
-3. Open Plock (locally: `python3 -m http.server 8765` in this folder, then
-   `http://localhost:8765/plock.html`) and click **Claude link**.
-4. Ask for pattern changes in plain words, e.g. "in A01–A08 move the hi-hats
+2. Open Plock with the button: locally (`python3 -m http.server 8765` in this
+   folder, then `http://localhost:8765/plock.html`) or the studio page.
+   Click **Claude**; it turns green (●) once a Claude session's server is
+   running.
+3. Ask for pattern changes in plain words, e.g. "in A01–A08 move the hi-hats
    on 5 and 13 one step later". The `plock-patterns` skill in
    `.claude/skills/` describes the tools and conventions.
 
-The page only connects while **Claude link** is on, only to
-`ws://127.0.0.1:8766`, and the server only accepts Plock's own origins. The
-adapter can fetch from the Rytm and edit in the browser; it cannot send or
-write to the Rytm.
+**Which Claude sessions get the tools**
+
+- *Claude Code in this repo* — automatic: `.mcp.json` registers the `plock`
+  server (approve it once), and the skill comes with the repo.
+- *Claude Code anywhere else* — register it for your user once:
+  `claude mcp add --scope user plock -- /opt/homebrew/bin/conda run --no-capture-output -n claude python "/path/to/plock/tools/plock_mcp.py"`
+  (optionally copy `.claude/skills/plock-patterns` to `~/.claude/skills/`).
+- *Claude desktop app (chat)* — add the same command under `mcpServers` in
+  `~/Library/Application Support/Claude/claude_desktop_config.json` and
+  restart the app.
+- *claude.ai in the browser* can't reach a server on your computer.
+
+Only one server can listen on port 8766 at a time: if two sessions start it,
+the second one's tools report the port as taken — close the other session or
+set `PLOCK_BRIDGE_PORT` (and `localStorage['plock.bridge.port']` in the page).
+
+The page only connects while **Claude** is on, only to `ws://127.0.0.1:8766`,
+and the server only accepts Plock's own origins. The adapter can fetch from the
+Rytm and edit in the browser; it cannot send or write to the Rytm.
+
+### Studio page (password)
+
+`studio.html` is `plock.html` with the adapter switched on, stored encrypted
+(AES-GCM, key from the password via PBKDF2). Build it — the password is asked
+at the prompt and never stored — and commit the result:
+
+    conda run --no-capture-output -n claude python tools/build_studio.py
+
+Rebuild whenever `plock.html` changes (JS-only changes need no rebuild).
+"Remember on this device" keeps the key in the browser; `studio.html?logout`
+forgets it. The password hides the page, not the code: the JavaScript is
+public like the rest of this repo, and the adapter only talks to a server on
+your own computer. From the https site, the browser may ask to let the page
+access apps on this device — allow it, or use a local copy.
 
 ## Tests
 

@@ -33,8 +33,6 @@
     <span class="ctrl-sep"></span>
     <button id="btn-play" disabled>▶ Play</button>
     <button id="btn-fill" class="fill-btn" disabled>FILL</button>
-    <span class="ctrl-sep"></span>
-    <button id="btn-claude">Claude</button>
     <input type="file" id="syx-file" accept=".syx" hidden>
   </div>
   <div id="status">Not connected</div>
@@ -150,7 +148,6 @@
   <script src="ar-audio.js?v=36"></script>
   <script src="ar-export-midi.js?v=2"></script>
   <script src="ar-bank.js?v=3"></script>
-  <script src="ar-bridge.js?v=3"></script>
   <script>
     if (window.self !== window.top && /plentyofnames\.github\.io|plentyofnam\.es/.test(document.referrer)) {
       var sl = document.getElementById('social-links');
@@ -166,12 +163,23 @@
       }
     }
     AR.fitToWindow();
-    // plock.html?test runs the self-tests (tests/plock-tests.js)
-    if (/[?&]test\b/.test(location.search)) {
-      var ts = document.createElement('script');
-      ts.src = 'tests/plock-tests.js?t=' + Date.now();
-      document.body.appendChild(ts);
-    }
+    // The Claude adapter (ar-bridge.js, adds the "Claude" button) is only for
+    // local copies and the password-protected studio page (studio.html,
+    // built by tools/build_studio.py) — never on the public site.
+    // plock.html?test runs the self-tests (tests/plock-tests.js).
+    (function () {
+      function load(src, done) {
+        var s = document.createElement('script');
+        s.src = src;
+        if (done) s.onload = done;
+        document.body.appendChild(s);
+      }
+      var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+      var tests = /[?&]test\b/.test(location.search)
+        ? function () { load('tests/plock-tests.js?t=' + Date.now()); } : null;
+      if (window.PLOCK_ADAPTER === true || local) load('ar-bridge.js?v=4', tests);
+      else if (tests) tests();
+    })();
   </script>
 </body>
 </html>

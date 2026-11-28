@@ -169,7 +169,18 @@
 
   // ─── WebSocket bridge ────────────────────────────────────────────────────
   const LS_PORT = 'plock.bridge.port';
-  const btn = document.getElementById('btn-claude');
+  // The page only loads this file where the adapter is allowed (see the
+  // loader in plock.html), so the button is added here rather than in the markup.
+  let btn = document.getElementById('btn-claude');
+  const controls = document.querySelector('.controls');
+  if (!btn && controls) {
+    const sep = document.createElement('span');
+    sep.className = 'ctrl-sep';
+    btn = document.createElement('button');
+    btn.id = 'btn-claude';
+    controls.appendChild(sep);
+    controls.appendChild(btn);
+  }
   let ws = null, want = false, retry = null, state = 'off';
   let delay = 2000;   // reconnect delay, backs off to 15 s while no server answers
 

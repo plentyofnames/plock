@@ -49,9 +49,9 @@ in the repo (or the `pattern-viewer` launch config) and open
 - [ ] Install the server's dependencies with
       `conda run -n claude pip install "mcp>=2" "websockets>=13"` (already done
       on this Mac). Start Claude Code in the repo and enable the `plock` server.
-- [ ] Click **Claude link** in Plock; it should turn green ("linked").
+- [ ] Click **Claude** in Plock (local copy or studio page); it should turn green ("Claude ●").
 - [ ] Ask Claude for a batch edit such as "in A01–A08 move the CH trigs on 5 and
       13 one step later". It should dry-run, apply, list what changed per slot,
       and tell you to write.
-- [ ] From the live site (https), check whether Claude link can connect to
+- [ ] From the studio page on the live site (https), check whether the Claude button can connect to
       `ws://127.0.0.1`. If the browser blocks it, use the local copy.

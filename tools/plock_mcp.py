@@ -2,7 +2,7 @@
 """Plock MCP server — lets a Claude Code session read and edit patterns in Plock.
 
 Claude Code starts this over stdio (see .mcp.json).  It also listens on
-ws://127.0.0.1:8766 for the Plock page: switch on "Claude link" in Plock and
+ws://127.0.0.1:8766 for the Plock page: switch on "Claude" in Plock (local copy or studio page) and
 the page connects.  Each tool call is forwarded to the page's window.Plock API
 and the page's answer is returned.
 
@@ -65,7 +65,7 @@ class Bridge:
                 )
             raise ToolError(
                 "Plock isn't connected. Ask the user to open Plock (http://localhost:8765/plock.html "
-                "or the published site) and click the 'Claude link' button in the toolbar."
+                "or the password-protected studio.html) and click the 'Claude' button in the toolbar."
             )
         cid = next(self.ids)
         fut = asyncio.get_running_loop().create_future()

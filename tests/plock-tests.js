@@ -265,7 +265,7 @@
   });
   function slotName(k) { return patternSlotName(k); }
 
-  test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {
+  if (window.Plock) test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {
     const B = AR.state.bank;
     try {
       AR.bank.addFromFile(0, fresh(), { devId: 0, verHi: 1, verLo: 1 });

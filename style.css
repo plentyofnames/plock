@@ -50,10 +50,14 @@ h1 {
 .controls {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 5px;
   margin-bottom: 16px;
   flex-wrap: wrap;
 }
+/* Compact toolbar buttons so the whole row fits on one line */
+.controls button { padding: 5px 9px; font-size: 0.78em; letter-spacing: 0.5px; }
+.controls .ctrl-sep { margin: 0 3px; }
+.controls #btn-undo, .controls #btn-redo { padding: 5px 8px; font-size: 0.9em; }
 button {
   background: var(--surface);
   border: 1px solid #3a3a3a;
@@ -892,3 +896,11 @@ button:disabled { opacity: 0.35; cursor: default; }
 /* Claude link toggle */
 #btn-claude.claude-wait { border-color: #8a6d3b; color: #d9a54a; }
 #btn-claude.claude-on   { border-color: #5cb85c; color: #5cb85c; }
+
+/* Collapsible bank browser */
+.bank-toggle { padding: 2px 8px; font-size: 0.95em; letter-spacing: 1px; color: var(--muted); border-color: #2a2a2a; min-width: 70px; text-align: left; }
+.bank-summary { color: #888; }
+.bank-panel:not(.collapsed) .bank-summary { display: none; }
+.bank-panel.collapsed { padding: 4px 10px; }
+.bank-panel.collapsed > :not(:first-child) { display: none; }
+.bank-panel.collapsed > .bank-row:first-child > :not(.bank-toggle):not(.bank-summary) { display: none; }

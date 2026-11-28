@@ -183,7 +183,7 @@
     if (!btn) return;
     btn.classList.toggle('claude-on', st === 'on');
     btn.classList.toggle('claude-wait', st === 'connecting');
-    btn.textContent = st === 'on' ? 'Claude ● linked' : st === 'connecting' ? 'Claude … waiting' : 'Claude link';
+    btn.textContent = st === 'on' ? 'Claude ●' : st === 'connecting' ? 'Claude …' : 'Claude';
     btn.title = st === 'off'
       ? 'Let a Claude Code session read and edit patterns here (needs the plock MCP server running; it can\'t write to the Rytm)'
       : 'Connected to ws://127.0.0.1:' + port() + ' — click to disconnect';

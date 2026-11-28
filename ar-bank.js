@@ -310,11 +310,26 @@
     return n;
   }
 
+  // Collapsed = only the "▸ Banks" toggle and a one-line summary show.
+  const LS_COLLAPSED = 'plock.bank.collapsed';
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(LS_COLLAPSED) === '1'; } catch (e) {}
+  function setCollapsed(v) {
+    collapsed = v;
+    try { localStorage.setItem(LS_COLLAPSED, v ? '1' : '0'); } catch (e) {}
+    render();
+  }
+
   function build() {
     if (!panel) return;
     panel.textContent = '';
     const row1 = el('div', 'bank-row');
-    row1.appendChild(el('span', 'bank-lbl', 'Banks'));
+    ui.toggle = el('button', 'bank-toggle');
+    ui.toggle.title = 'Show / hide the bank browser';
+    ui.toggle.addEventListener('click', () => setCollapsed(!collapsed));
+    row1.appendChild(ui.toggle);
+    ui.summary = el('span', 'bank-summary');
+    row1.appendChild(ui.summary);
     ui.tabs = [];
     const tabs = el('span', 'bank-tabs');
     for (let b = 0; b < 8; b++) {
@@ -412,6 +427,20 @@
 
   function render() {
     if (!panel || !ui.pads) return;
+    panel.classList.toggle('collapsed', collapsed);
+    ui.toggle.textContent = (collapsed ? '▸' : '▾') + ' Banks';
+    if (collapsed) {
+      const keys = new Set([...B.entries.keys()].filter(isSlot));
+      if (isSlot(B.active)) keys.add(B.active);
+      const nEdited = [...keys].filter(k => has(k) && edited(k)).length;
+      ui.summary.textContent = [
+        (B.active === 'wb' ? 'WB' : slotName(B.active)) + ' open',
+        B.selected.size ? B.selected.size + ' selected' + (B.linked ? ', linked' : '') : '',
+        nEdited ? nEdited + ' edited' : '',
+        B.staged.size ? B.staged.size + ' in test bank' : '',
+        B.busy ? 'transferring…' : '',
+      ].filter(Boolean).join(' · ');
+    }
     ui.tabs.forEach((t, b) => t.classList.toggle('active', b === B.bank));
     ui.tabs.forEach((t, b) => {
       let n = 0;

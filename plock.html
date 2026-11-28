@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Plock — Analog Rytm Pattern Editor</title>
-  <link rel="stylesheet" href="style.css?v=42">
+  <link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
 
@@ -25,8 +25,8 @@
     <button id="btn-save-syx" disabled>Save .syx</button>
     <button id="btn-export-midi">Export MIDI</button>
     <span class="ctrl-sep"></span>
-    <button id="btn-undo" disabled title="Undo (⌘Z)">&#8630; Undo</button>
-    <button id="btn-redo" disabled title="Redo (⇧⌘Z)">&#8631; Redo</button>
+    <button id="btn-undo" disabled title="Undo (⌘Z)">&#8630;</button>
+    <button id="btn-redo" disabled title="Redo (⇧⌘Z)">&#8631;</button>
     <span class="ctrl-sep"></span>
     <button id="btn-refresh" disabled>Get from AR</button>
     <button id="btn-send" disabled>Send to AR</button>
@@ -34,7 +34,7 @@
     <button id="btn-play" disabled>▶ Play</button>
     <button id="btn-fill" class="fill-btn" disabled>FILL</button>
     <span class="ctrl-sep"></span>
-    <button id="btn-claude">Claude link</button>
+    <button id="btn-claude">Claude</button>
     <input type="file" id="syx-file" accept=".syx" hidden>
   </div>
   <div id="status">Not connected</div>
@@ -146,11 +146,11 @@
   <script src="ar-history.js?v=1"></script>
   <script src="ar-ops.js?v=1"></script>
   <script src="ar-editor.js?v=40"></script>
-  <script src="ar-midi.js?v=37"></script>
+  <script src="ar-midi.js?v=38"></script>
   <script src="ar-audio.js?v=36"></script>
   <script src="ar-export-midi.js?v=2"></script>
-  <script src="ar-bank.js?v=2"></script>
-  <script src="ar-bridge.js?v=2"></script>
+  <script src="ar-bank.js?v=3"></script>
+  <script src="ar-bridge.js?v=3"></script>
   <script>
     if (window.self !== window.top && /plentyofnames\.github\.io|plentyofnam\.es/.test(document.referrer)) {
       var sl = document.getElementById('social-links');

@@ -88,12 +88,21 @@ function connectToNamedDevice(name, requestOnConnect) {
   return true;
 }
 
+// Short device label for the toolbar ("Elektron Analog Rytm MKII" → "Rytm MKII");
+// the full port name stays in the tooltip.
+function shortDeviceName(name) {
+  const s = name.replace(/elektron|analog|\bport\b\s*\d*|\(.*?\)|\[.*?\]/gi, '').replace(/\s+/g, ' ').trim();
+  return s || 'Rytm';
+}
+
 function updateConnectUI(name) {
   if (name) {
-    U.btnConnectLabel.textContent = 'MIDI: ' + name;
+    U.btnConnectLabel.textContent = '● ' + shortDeviceName(name);
+    U.btnConnect.title = 'Connected to ' + name + ' — click to switch or disconnect';
     U.btnConnect.classList.add('connected');
   } else {
     U.btnConnectLabel.textContent = 'Connect';
+    U.btnConnect.title = 'Connect to an Analog Rytm over MIDI';
     U.btnConnect.classList.remove('connected');
   }
 }

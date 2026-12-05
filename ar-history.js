@@ -129,11 +129,14 @@
     },
 
     // Called after every edit (refreshAfterEdit).  Returns the pre-edit bytes
-    // if the edit changed anything.
-    commit() {
+    // if the edit changed anything.  opts.unlinked: the change is not a user
+    // edit (e.g. bytes read back from the Rytm) — it gets an undo step but no
+    // link id, so it is never replayed on linked patterns.
+    commit(opts) {
       const h = S.pattern.history;
       if (!h || !S.pattern.raw) return null;
-      const link = AR.history.linkProvider ? AR.history.linkProvider() : null;
+      const unlinked = !!(opts && opts.unlinked);
+      const link = !unlinked && AR.history.linkProvider ? AR.history.linkProvider() : null;
       const before = commitDoc(h, S.pattern.raw, S.ui.groove, link);
       updateButtons();
       if (before && AR.history.onCommit) AR.history.onCommit(before, S.pattern.raw, link);

@@ -12,6 +12,13 @@
     try { const r = fn(); if (r && r.then) { groups.push(r.then(() => results.push({ name, ok: true }), e => results.push({ name, ok: false, err: e.message }))); return; } results.push({ name, ok: true }); }
     catch (e) { results.push({ name, ok: false, err: e.message }); }
   }
+  // Async tests share the bank and the fake Rytm, so they run one after
+  // another, after every synchronous test.
+  let chain = Promise.resolve();
+  function testAsync(name, fn) {
+    chain = chain.then(fn).then(() => results.push({ name, ok: true }), e => results.push({ name, ok: false, err: e.message }));
+    groups.push(chain);
+  }
   function eq(a, b, msg) {
     const A = JSON.stringify(a), B = JSON.stringify(b);
     if (A !== B) throw new Error((msg ? msg + ': ' : '') + 'expected ' + B + ', got ' + A);
@@ -181,10 +188,31 @@
     };
   }
 
-  test('bank: fetch, linked move + lock, undo together, write to test bank, copy back, write in place', async () => {
+  // Run fn(fake) with the fake Rytm connected and confirm() / downloads
+  // stubbed; the bank working set is emptied again afterwards.
+  async function withFakeRytm(fn) {
     const S = AR.state, B = S.bank;
-    const kit = S.pattern.kit.slice();
-    const fake = FakeRytm(blank, kit);
+    AR.newPattern();
+    const fake = FakeRytm(blank, S.pattern.kit.slice());
+    const realOut = S.midi.output, realConfirm = window.confirm, realURL = URL.createObjectURL;
+    const realClick = HTMLAnchorElement.prototype.click;
+    fake.downloads = [];
+    S.midi.output = fake.output;
+    window.confirm = () => true;
+    URL.createObjectURL = (b) => { fake.downloads.push(b); return 'blob:test'; };
+    HTMLAnchorElement.prototype.click = function () {};
+    try { await fn(fake); }
+    finally {
+      S.midi.output = realOut; window.confirm = realConfirm; URL.createObjectURL = realURL;
+      HTMLAnchorElement.prototype.click = realClick;
+      B.selected.clear(); B.linked = false; B.staged.clear(); B.entries.clear(); B.active = 'wb';
+      AR.newPattern();
+    }
+  }
+
+  testAsync('bank: fetch, linked move + lock, undo together, write to test bank, copy back, write in place', () => withFakeRytm(async (fake) => {
+    const S = AR.state, B = S.bank;
+    const downloads = fake.downloads;
     // A01–A03 on the "Rytm": CH trig on step 5 with different velocities; A02
     // and A03 get extra locks first so their slot tables differ from A01's.
     for (let i = 0; i < 3; i++) {
@@ -192,14 +220,7 @@
       O.apply(r, [{ op: 'trig', track: 'CH', step: 5, on: true }, { op: 'velocity', track: 'CH', step: 5, value: 60 + i * 10 }]);
       for (let k = 0; k < i * 2; k++) O.setLock(r, 1, 0, 0x10 + k, 5);
     }
-    const realOut = S.midi.output, realConfirm = window.confirm, realURL = URL.createObjectURL;
-    const downloads = [];
-    S.midi.output = fake.output;
-    window.confirm = () => true;
-    URL.createObjectURL = (b) => { downloads.push(b); return 'blob:test'; };
-    const realClick = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function () {};
-    try {
+    {
       B.bank = 0;
       ok(await AR.bank.fetchSlots([0, 1, 2]), 'fetch ok');
       ok(AR.bank.has(0) && AR.bank.has(2) && !AR.bank.edited(1), 'fetched and clean');
@@ -257,13 +278,24 @@
       ok(!AR.bank.edited(2), 'A03 clean after write');
       // a pattern with a different kit number than the edit source keeps its own
       eq(fake.patterns.get(2)[KIT_NUMBER_OFFSET], blank[KIT_NUMBER_OFFSET]);
-    } finally {
-      S.midi.output = realOut; window.confirm = realConfirm; URL.createObjectURL = realURL;
-      HTMLAnchorElement.prototype.click = realClick;
-      B.selected.clear(); B.linked = false; B.staged.clear(); B.entries.clear(); B.active = 'wb';
     }
-  });
+  }));
   function slotName(k) { return patternSlotName(k); }
+
+  testAsync('bank: a hardware tweak copied back is not replayed on linked slots', () => withFakeRytm(async (fake) => {
+    const S = AR.state, B = S.bank;
+    ok(await AR.bank.fetchSlots([0, 1]), 'fetch ok');
+    AR.bank.activate(1);                                     // A02 open, A01 follows
+    B.selected = new Set([0, 1]); B.linked = true;
+    AR.applyOps([{ op: 'trig', track: 'CH', step: 5, on: true }]);
+    ok(O.isOn(AR.bank.view(0).raw, 8, 4), 'the linked edit reached A01');
+    await AR.bank.writeToTestBank();                         // → H01, H02
+    O.apply(fake.patterns.get(113), [{ op: 'trig', track: 'BD', step: 1, on: true }]);   // tweak H02 only
+    await AR.bank.copyTestBack();
+    ok(O.isOn(S.pattern.raw, 0, 0), 'open A02 took its tweak');
+    ok(!O.isOn(AR.bank.view(0).raw, 0, 0), 'A01 did not get A02\'s tweak');
+    ok(!AR.bank.edited(0) && !AR.bank.edited(1), 'both clean');
+  }));
 
   if (window.Plock) test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {
     const B = AR.state.bank;

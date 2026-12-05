@@ -594,7 +594,8 @@
     const dst = r.job.dst;
     const bytes = r.back || r.job.raw;
     if (dst === B.active && S.pattern.raw) {
-      if (!AR.history.sameBytes(S.pattern.raw, bytes)) { S.pattern.raw.set(bytes); AR.history.commit(); AR.rerender(); }
+      // Not a user edit: with "Link edits" on it must not be replayed on the selection.
+      if (!AR.history.sameBytes(S.pattern.raw, bytes)) { S.pattern.raw.set(bytes); AR.history.commit({ unlinked: true }); AR.rerender(); }
       const e = B.entries.get(dst) || newSlotEntry(dst, bytes, r.job.meta, true);
       e.synced = bytes.slice(); e.writeState = r.state; e.error = null;
       B.entries.set(dst, e);

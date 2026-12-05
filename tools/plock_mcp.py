@@ -34,10 +34,12 @@ from websockets.asyncio.server import ServerConnection, serve
 PORT = int(os.environ.get("PLOCK_BRIDGE_PORT", "8766"))
 CALL_TIMEOUT = 120.0  # fetching a whole bank from the Rytm can take a while
 
-# Origins allowed to connect: local copies (any port), the published site,
-# and a page opened straight from disk (Origin "null").
+# Origins allowed to connect: local copies served over http (any port) and
+# the published site.  A page opened straight from disk is not accepted: its
+# Origin is "null", which any website can send too (sandboxed iframe, data:
+# URL), so it would let any page pose as Plock and answer the tool calls.
 ALLOWED_ORIGIN = re.compile(
-    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://plentyofnam\.es|https://plentyofnames\.github\.io|null)$"
+    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?|https://plentyofnam\.es|https://plentyofnames\.github\.io)$"
 )
 
 

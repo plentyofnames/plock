@@ -74,8 +74,10 @@ label to edit its defaults.
 ## Claude adapter
 
 The **Claude** button (and `ar-bridge.js` behind it) only appears on local
-copies (`localhost`, `file://`) and on the password-protected studio page —
-never on the public `plock.html`.
+copies and on the password-protected studio page — never on the public
+`plock.html`. The link itself needs the page served over http (`localhost`):
+a copy opened from disk (`file://`) has the origin `null`, which any website
+can also send, so the server refuses it.
 
 1. Install the server's dependencies (once): `pip install "mcp>=2" "websockets>=13"`
    (this repo's `.mcp.json` runs it in the `claude` conda env — adjust the

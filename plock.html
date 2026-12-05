@@ -177,7 +177,7 @@
       var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
       var tests = /[?&]test\b/.test(location.search)
         ? function () { load('tests/plock-tests.js?t=' + Date.now()); } : null;
-      if (window.PLOCK_ADAPTER === true || local) load('ar-bridge.js?v=4', tests);
+      if (window.PLOCK_ADAPTER === true || local) load('ar-bridge.js?v=5', tests);
       else if (tests) tests();
     })();
   </script>

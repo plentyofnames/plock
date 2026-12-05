@@ -9,7 +9,9 @@
 // to the local MCP server (ws://127.0.0.1:8766, port in localStorage
 // 'plock.bridge.port') and answers its calls { id, method, params } with
 // { id, result } or { id, error }.  Off by default; nothing connects until
-// you switch it on.
+// you switch it on.  The server only accepts Plock's own http(s) origins, so
+// the link works from localhost and the studio page, not from a file:// copy
+// (window.Plock itself is still there for the console).
 //
 // Slots in this API: "A01"…"H16", "WB" (the workbuffer pattern) or 1–128.
 //
@@ -234,12 +236,18 @@
     ws.onerror = () => {};   // onclose follows
   }
 
+  // A page opened from disk has the origin "null", which the server refuses
+  // (any website can send it): the link needs Plock served over http.
+  const fromDisk = location.protocol === 'file:';
+  const DISK_MSG = 'The Claude link needs Plock served over http://localhost (python3 -m http.server 8765 in the Plock folder) — it does not work from a file:// page';
+
   function toggle() {
+    if (!want && fromDisk) { AR.setStatus(DISK_MSG, 'err'); return; }
     want = !want;
     if (want) connect();
     else { clearTimeout(retry); if (ws) ws.close(); show('off'); AR.setStatus('Claude link off'); }
   }
 
   if (btn) { btn.addEventListener('click', toggle); show('off'); }
-  AR.bridge = { connect: () => { want = true; connect(); }, disconnect: () => { if (want) toggle(); }, state: () => state, slotKey };
+  AR.bridge = { connect: () => { if (fromDisk) { AR.setStatus(DISK_MSG, 'err'); return; } want = true; connect(); }, disconnect: () => { if (want) toggle(); }, state: () => state, slotKey };
 })();

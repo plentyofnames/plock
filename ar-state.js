@@ -111,7 +111,10 @@ AR.isTrackAudible = function(t) {
 
 // ─── Session persistence (localStorage) ─────────────────────────────────────
 (function () {
-  var LS_KEY = 'plock_session';
+  // plock.html?test runs the self-tests, which load, edit and save patterns:
+  // they get a session of their own, so the one saved in this browser stays.
+  var LS_KEY = /[?&]test\b/.test(location.search) ? 'plock_session_test' : 'plock_session';
+  AR.sessionKey = LS_KEY;
 
   // Uint8Array → base64 string
   function u8ToB64(u8) {

@@ -2,7 +2,9 @@
 // Open plock.html?test — this file is loaded after the app and checks the ops
 // layer, undo history and bank logic on scratch copies of a blank pattern.
 // Results: console table, the status bar, and window.__plockTests.
-// (Leaves a blank "New" pattern open afterwards.)
+// (Leaves a blank "New" pattern open afterwards.  With ?test the app keeps its
+// session under its own storage key — AR.sessionKey — so the session saved in
+// this browser is neither loaded nor overwritten.)
 
 (function () {
   'use strict';
@@ -165,9 +167,19 @@
   });
 
   // ── session ──
+  test('session: the self-tests use their own storage key', () => {
+    ok(/[?&]test\b/.test(location.search), 'tests run on plock.html?test');
+    eq(AR.sessionKey, 'plock_session_test');
+    const user = localStorage.getItem('plock_session');
+    AR.newPattern();
+    AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);
+    AR.saveSession();
+    ok(localStorage.getItem(AR.sessionKey), 'saved under the test key');
+    eq(localStorage.getItem('plock_session'), user, 'the browser\'s own session is untouched');
+  });
   test('session: with a bank slot open, the saved session is still the workbuffer pattern', () => {
     const B = AR.state.bank;
-    const saved = localStorage.getItem('plock_session');
+    const saved = localStorage.getItem(AR.sessionKey);
     try {
       AR.newPattern();
       AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);    // workbuffer edit
@@ -176,20 +188,20 @@
       eq(AR.state.pattern.name, 'A05');
       AR.applyOps([{ op: 'trig', track: 'SD', step: 2, on: true }]);
       AR.saveSession();
-      const data = JSON.parse(localStorage.getItem('plock_session'));
+      const data = JSON.parse(localStorage.getItem(AR.sessionKey));
       const raw = Uint8Array.from(atob(data.raw), c => c.charCodeAt(0));
       ok(O.isOn(raw, BD, 0) && !O.isOn(raw, 1, 1), 'the workbuffer pattern was saved, not A05');
       ok(data.name !== 'A05', 'saved under the workbuffer name');
     } finally {
       B.entries.clear(); B.active = 'wb'; B.selected.clear();
-      if (saved === null) localStorage.removeItem('plock_session'); else localStorage.setItem('plock_session', saved);
+      if (saved === null) localStorage.removeItem(AR.sessionKey); else localStorage.setItem(AR.sessionKey, saved);
     }
   });
 
   // ── .syx files ──
   test('file: a kit saved next to a stored pattern goes to that slot, not to the workbuffer', () => {
     const S = AR.state, B = S.bank;
-    const saved = localStorage.getItem('plock_session');
+    const saved = localStorage.getItem(AR.sessionKey);
     try {
       AR.newPattern();
       const wbKit = S.pattern.kit;
@@ -207,7 +219,7 @@
       ok(AR.history.sameBytes(S.pattern.kit, fileKit), 'and the slot gets its kit back');
     } finally {
       B.entries.clear(); B.active = 'wb'; B.selected.clear();
-      if (saved === null) localStorage.removeItem('plock_session'); else localStorage.setItem('plock_session', saved);
+      if (saved === null) localStorage.removeItem(AR.sessionKey); else localStorage.setItem(AR.sessionKey, saved);
     }
   });
 
@@ -451,6 +463,7 @@
 
   Promise.all(groups).then(() => {
     AR.newPattern();
+    try { localStorage.removeItem(AR.sessionKey); } catch (e) {}
     const failed = results.filter(r => !r.ok);
     window.__plockTests = { passed: results.length - failed.length, failed: failed.length, results };
     console.table(results);

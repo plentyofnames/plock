@@ -672,7 +672,7 @@
         nSteps:     trackNumSteps(trk, meta),
         stepIdx:    0,
         nextTick:   0,        // absolute tick of current step boundary
-        lastMasterCycle: -1,  // last master-cycle index this track was snapped into
+        lastTick:   -1,       // tick of the step scheduled last (-1: none yet)
       });
     }
     E.cycleCount     = new Int32Array(12);
@@ -856,6 +856,45 @@
     }
   }
 
+  // The next thing a track does: its next step, at ts.nextTick — or, in
+  // advanced mode with a master length, a restart from step 1 at the next
+  // master boundary when that comes first.  The boundary is the first one
+  // after the step scheduled last, so it is seen as soon as it enters the
+  // look-ahead, however far away the track's own next step still is (a slow
+  // track's steps are up to 8 sixteenths apart).
+  function nextTrackEvent(ts, masterLoopTicks) {
+    if (masterLoopTicks > 0) {
+      const boundary = (Math.floor(ts.lastTick / masterLoopTicks) + 1) * masterLoopTicks;
+      if (boundary <= ts.nextTick) return { tick: boundary, restart: true };
+    }
+    return { tick: ts.nextTick, restart: false };
+  }
+
+  // Schedule everything track t does before horizonTick.  play(ts, t, tick)
+  // sounds the step ts.stepIdx at that tick.
+  function advanceTrack(ts, t, masterLoopTicks, horizonTick, play) {
+    for (;;) {
+      const ev = nextTrackEvent(ts, masterLoopTicks);
+      if (ev.tick >= horizonTick) break;
+      if (ev.restart) {
+        // Cut short by the master length, the track starts over: a new cycle
+        // for its trig conditions (1ST, A:B) — unless its own loop ended at
+        // this very point and was counted there.
+        if (ts.stepIdx !== 0) { E.cycleCount[t]++; E.firstPlayCycle[t] = 0; }
+        ts.stepIdx = 0;
+      }
+      play(ts, t, ev.tick);
+      ts.lastTick = ev.tick;
+      ts.nextTick = ev.tick + ts.stepDur;
+      ts.stepIdx++;
+      if (ts.stepIdx >= ts.nSteps) {
+        ts.stepIdx = 0;
+        E.cycleCount[t]++;
+        E.firstPlayCycle[t] = 0;
+      }
+    }
+  }
+
   function schedulerTick() {
     if (!E.playing) return;
     const horizon = E.ctx.currentTime + SCHEDULE_AHEAD;
@@ -880,26 +919,7 @@
       ts.stepDur = trackStepTicks(ts.trk, meta);
       ts.nSteps  = trackNumSteps(ts.trk, meta);
 
-      while (ts.nextTick < horizonTick) {
-        // Master restart: snap nextTick forward to the master boundary and
-        // reset stepIdx to 0 whenever this track enters a new master cycle.
-        if (masterLoopTicks) {
-          const cycleIdx = Math.floor(ts.nextTick / masterLoopTicks);
-          if (cycleIdx > ts.lastMasterCycle) {
-            ts.nextTick = cycleIdx * masterLoopTicks;
-            ts.stepIdx = 0;
-            ts.lastMasterCycle = cycleIdx;
-          }
-        }
-        scheduleStep(ts, t, ts.nextTick);
-        ts.nextTick += ts.stepDur;
-        ts.stepIdx++;
-        if (ts.stepIdx >= ts.nSteps) {
-          ts.stepIdx = 0;
-          E.cycleCount[t]++;
-          E.firstPlayCycle[t] = 0;
-        }
-      }
+      advanceTrack(ts, t, masterLoopTicks, horizonTick, scheduleStep);
     }
 
     E.timerId = setTimeout(schedulerTick, LOOKAHEAD_MS);
@@ -1047,5 +1067,6 @@
   }
 
   // Expose for debugging
-  AR.audio = { start, stop, toggle, setFillMode, _state: E };
+  AR.audio = { start, stop, toggle, setFillMode, _state: E,
+               _advanceTrack: advanceTrack };
 })();

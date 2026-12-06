@@ -401,6 +401,30 @@
     AR.newPattern();
   });
 
+  test('preview: a master-length restart is scheduled on time for a slow track, and starts a new cycle', () => {
+    const E = AR.audio._state;
+    E.cycleCount = new Int32Array(12); E.firstPlayCycle = new Int8Array(12).fill(1);
+    const M = 6 * 720;                                        // master length: 6 steps
+    const ts = { stepDur: 2880, nSteps: 16, stepIdx: 0, nextTick: 0, lastTick: -1 };   // a track at 1/4×
+    const played = [];
+    const play = (ts, t, tick) => played.push([tick, ts.stepIdx]);
+    // The look-ahead reaches just past the first master boundary; the track's
+    // own next step (tick 5760) is still far outside it.
+    AR.audio._advanceTrack(ts, 0, M, M + 100, play);
+    eq(played, [[0, 0], [2880, 1], [M, 0]], 'restart from step 1 at the boundary, inside the look-ahead');
+    eq([E.cycleCount[0], E.firstPlayCycle[0]], [1, 0], 'the restart counts as a new cycle');
+    // a 6-step track at 1× under the same master length: its own loop end and
+    // the boundary fall together and are counted once
+    const fit = { stepDur: 720, nSteps: 6, stepIdx: 0, nextTick: 0, lastTick: -1 };
+    AR.audio._advanceTrack(fit, 1, M, 2 * M + 1, play);
+    eq(E.cycleCount[1], 2, 'two loops played, two cycles counted');
+    // no master length: the track simply runs on
+    const free = { stepDur: 2880, nSteps: 16, stepIdx: 0, nextTick: 0, lastTick: -1 };
+    played.length = 0;
+    AR.audio._advanceTrack(free, 2, 0, M + 100, play);
+    eq(played, [[0, 0], [2880, 1]]);
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

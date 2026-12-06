@@ -94,6 +94,21 @@ AR.isTrackAudible = function(t) {
   return !ui.mutedTracks.has(t);
 };
 
+// ─── Edits that exist only here ──────────────────────────────────────────────
+// A pattern's bytes as they were last sent to the Rytm's workbuffer or saved
+// to a file, kept per buffer.  While the pattern still equals that copy,
+// replacing it loses nothing (see unsavedEdits in ar-midi.js).
+(function () {
+  var copies = new WeakMap();
+  AR.markSafe = function (raw) { if (raw) copies.set(raw, raw.slice()); };
+  AR.isSafe = function (raw) {
+    var c = raw && copies.get(raw);
+    if (!c || c.length !== raw.length) return false;
+    for (var i = 0; i < raw.length; i++) if (c[i] !== raw[i]) return false;
+    return true;
+  };
+})();
+
 // ─── Track level persistence (localStorage) ─────────────────────────────────
 (function () {
   var LS_KEY = 'plock_trackLevels';
@@ -156,12 +171,12 @@ AR.isTrackAudible = function(t) {
     if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }   // this save covers it
     var P = AR.state.pattern;
     if (!P.raw) return;
-    var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name };
+    var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name, dirty: P.dirty };
     var bank = AR.state.bank;
     if (bank && bank.active !== 'wb') {
       var wb = bank.entries.get('wb');
       if (!wb || !wb.raw) return;        // no workbuffer pattern: keep the last saved session
-      src = { raw: wb.raw, kit: wb.kit || null, kitSyx: wb.kitSyx || null, syxMeta: wb.meta, name: wb.name };
+      src = { raw: wb.raw, kit: wb.kit || null, kitSyx: wb.kitSyx || null, syxMeta: wb.meta, name: wb.name, dirty: wb.dirty };
     }
     try {
       var data = {
@@ -170,6 +185,9 @@ AR.isTrackAudible = function(t) {
         kitSyx:       src.kitSyx ? u8ToB64(src.kitSyx) : null,
         syxMeta:      src.syxMeta,
         name:         src.name,
+        // edited since it was loaded, and whether the Rytm or a file has those edits
+        dirty:        !!src.dirty,
+        safe:         AR.isSafe(src.raw),
         soundPool:    serializeMap(P.soundPool),
         soundPoolSyx: serializeMap(P.soundPoolSyx),
       };
@@ -209,6 +227,8 @@ AR.isTrackAudible = function(t) {
       AR.loadKit(kit, kSyx);
 
       var P = AR.state.pattern;
+      P.dirty = !!data.dirty;
+      if (data.safe) AR.markSafe(raw);
       P.soundPool    = deserializeMap(data.soundPool);
       P.soundPoolSyx = deserializeMap(data.soundPoolSyx);
 

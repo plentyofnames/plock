@@ -204,8 +204,29 @@ async function trySilentReconnect() {
   }
 }
 
+// Would loading over this pattern ('wb' = the workbuffer pattern, or a slot
+// number) lose edits that are neither on the Rytm nor in a file?  That is:
+// edited in this editor, and since then not sent to the workbuffer, written
+// to its slot or saved as .syx.
+function unsavedEdits(key) {
+  const B = S.bank;
+  const open = !B || key === B.active;
+  const e = open ? null : B.entries.get(key);
+  const raw = open ? S.pattern.raw : (e && e.raw);
+  const dirty = open ? S.pattern.dirty : (e && e.dirty);
+  if (!raw || !dirty) return false;
+  if (typeof key === 'number' && AR.bank && !AR.bank.edited(key)) return false;   // the Rytm has it
+  return !AR.isSafe(raw);
+}
+const UNSAVED_WHAT = ' edits that were not sent to the Rytm or saved to a file.';
+
 function requestPattern() {
   if (!S.midi.output) return;
+  if (unsavedEdits('wb') &&
+      !window.confirm('The workbuffer pattern has' + UNSAVED_WHAT + '\n\nReplace it with the pattern from the Rytm?')) {
+    setStatus('Get from AR cancelled — the edited pattern was kept');
+    return;
+  }
   S.midi.sysexBuf = [];
   S.midi.inSysex  = false;
   setStatus('Requesting pattern…');
@@ -573,6 +594,27 @@ function loadSyxBytes(bytes) {
     return;
   }
 
+  // Patterns in the file that would replace one whose edits exist only here:
+  // a workbuffer pattern replaces the workbuffer pattern, a stored pattern
+  // the slot of that number in the bank browser.  Ask before anything changes.
+  const losing = [];
+  for (const f of frames) {
+    if (f.kind !== 'pattern') continue;
+    const key = (f.syx[6] === AR_SYSEX_DUMP_ID_PATTERN && AR.bank) ? f.syx[9] : 'wb';
+    if (!losing.includes(key) && unsavedEdits(key)) losing.push(key);
+  }
+  if (losing.length) {
+    const names = losing.map(k => k === 'wb' ? 'the workbuffer pattern' : patternSlotName(k));
+    const what = names.length === 1
+      ? names[0].charAt(0).toUpperCase() + names[0].slice(1) + ' has'
+      : names.join(', ') + ' have';
+    if (!window.confirm(what + UNSAVED_WHAT + '\n\nReplace ' + (names.length === 1 ? 'it' : 'them') +
+                        ' with the file\'s version?')) {
+      setStatus('Load cancelled — nothing was changed');
+      return;
+    }
+  }
+
   // A file with patterns or sounds brings its own sound pool (or borrows the
   // Rytm's, below), so the current one goes; a kit, settings or global file
   // leaves it alone.  The old pool is put back if the file turns out to hold
@@ -661,6 +703,8 @@ function doSaveBundle() {
   a.download = name + '.syx';
   a.click();
   URL.revokeObjectURL(url);
+  AR.markSafe(S.pattern.raw);          // the file has these edits now
+  AR.saveSessionDebounced();
   setStatus('Saved ' + parts.length + ' sysex messages', 'ok');
 }
 
@@ -688,6 +732,8 @@ function sendPatternToAR() {
   });
   const syx = buildSysexMessage(S.pattern.raw, meta);
   S.midi.output.send(syx);
+  AR.markSafe(S.pattern.raw);          // the Rytm has these edits now
+  AR.saveSessionDebounced();
   setStatus('Pattern sent to workbuffer (' + syx.length + ' bytes)', 'ok');
 }
 

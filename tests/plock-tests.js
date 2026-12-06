@@ -434,6 +434,58 @@
     eq(S.bank.active, 'wb');
   }));
 
+  testAsync('midi: Get from AR and Load .syx ask before replacing a pattern whose edits exist only here', () => withFakeRytm(async (fake) => {
+    const S = AR.state;
+    let asked = 0, answer = false;
+    window.confirm = () => { asked++; return answer; };        // withFakeRytm puts the real one back
+    const pat = buildSysexMessage(fresh(), { devId: 0, dumpId: AR_SYSEX_DUMPX_ID_PATTERN, verHi: 1, verLo: 1, objNr: 0 });
+    const sent = () => fake.sent.length;
+
+    // an unedited pattern is replaced without a question
+    let n = sent();
+    requestPattern();
+    eq([asked, sent() - n], [0, 4], 'no question for an unedited pattern');
+
+    AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);
+    const raw = S.pattern.raw;
+    n = sent();
+    requestPattern();
+    eq([asked, sent() - n], [1, 0], 'asked, and nothing requested after Cancel');
+    AR.loadSyxBytes(pat);
+    eq(asked, 2, 'the file load asked too');
+    ok(S.pattern.raw === raw && O.isOn(raw, BD, 0), 'file not loaded after Cancel');
+
+    // the edit survives a reload of the page as an unsaved edit
+    AR.saveSession();
+    AR.newPattern();
+    ok(AR.loadSession() && S.pattern.dirty, 'restored session is still marked edited');
+    requestPattern();
+    eq(asked, 3, 'asked for the restored pattern');
+
+    // once the Rytm has the edit there is nothing to lose
+    sendPatternToAR();
+    n = sent();
+    requestPattern();
+    eq([asked, sent() - n], [3, 4], 'no question after Send to AR');
+
+    // a further edit, and OK this time
+    AR.applyOps([{ op: 'trig', track: 'SD', step: 5, on: true }]);
+    answer = true;
+    AR.loadSyxBytes(pat);
+    eq(asked, 4);
+    eq(S.pattern.name, 'Workbuffer', 'loaded after OK');
+
+    // an edited bank slot that the file would replace
+    AR.bank.addFromFile(2, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+    AR.bank.afterFileLoad(true);
+    AR.applyOps([{ op: 'trig', track: 'CH', step: 3, on: true }]);
+    answer = false;
+    const slotPat = buildSysexMessage(fresh(), { devId: 0, dumpId: AR_SYSEX_DUMP_ID_PATTERN, verHi: 1, verLo: 1, objNr: 2 });
+    AR.loadSyxBytes(slotPat);
+    eq(asked, 5, 'asked for the edited slot');
+    ok(O.isOn(S.pattern.raw, CH, 2), 'slot kept its edit after Cancel');
+  }));
+
   if (window.Plock) test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {
     const B = AR.state.bank;
     try {

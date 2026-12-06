@@ -421,8 +421,9 @@
     const e = view(key);
     if (!e) return 'none';
     if (e.error && !e.raw) return 'error';
+    if (e.writeState === 'mismatch' && e.atWrite && e.raw && AR.history.sameBytes(e.raw, e.atWrite)) return 'mismatch';
     if (edited(key)) return 'edited';
-    return e.writeState || 'clean';             // writeState: 'written' | 'mismatch'
+    return e.writeState || 'clean';             // writeState: 'written' | 'mismatch' (last write to this slot)
   }
 
   function render() {
@@ -589,29 +590,45 @@
   }
   function testSlotFor(slot) { return B.testBank * 16 + (slot % 16); }
 
-  // Record a verified write in the working set: dst now holds these bytes.
+  // Record the result of a write in the working set.
+  //   'written'  — the Rytm's dst slot holds job.raw (read back and equal).
+  //   'mismatch' — it holds r.back instead.  Nothing local is replaced: the
+  //     slot stays "edited" against what the Rytm really has, so the write
+  //     can simply be repeated.
+  // A slot written from itself (write in place, job.src === dst) only gets
+  // its `synced` bytes updated — its content is the user's, and may have been
+  // edited again while the transfer ran.  Any other dst (a test slot, or an
+  // original receiving its test copy) takes the written bytes, keeping undo.
   function noteWritten(r) {
     const dst = r.job.dst;
-    const bytes = r.back || r.job.raw;
-    if (dst === B.active && S.pattern.raw) {
-      // Not a user edit: with "Link edits" on it must not be replayed on the selection.
-      if (!AR.history.sameBytes(S.pattern.raw, bytes)) { S.pattern.raw.set(bytes); AR.history.commit({ unlinked: true }); AR.rerender(); }
-      const e = B.entries.get(dst) || newSlotEntry(dst, bytes, r.job.meta, true);
-      e.synced = bytes.slice(); e.writeState = r.state; e.error = null;
-      B.entries.set(dst, e);
-      return;
+    const onRytm = r.back || r.job.raw;
+    const active = dst === B.active && !!S.pattern.raw;
+    let e = B.entries.get(dst);
+    if (!e) {
+      e = active ? newSlotEntry(dst, S.pattern.raw, r.job.meta, false)
+                 : newSlotEntry(dst, onRytm.slice(), r.job.meta, true);
     }
-    const e = B.entries.get(dst);
-    if (e && e.raw !== r.job.raw && !AR.history.sameBytes(e.raw, bytes)) {
-      // dst was loaded with other content: replace it, keeping undo
-      if (!e.history) e.history = AR.history.create(e.raw, {});
-      e.raw.set(bytes);
-      AR.history.commitDoc(e.history, e.raw, {}, null);
+    const local = active ? S.pattern.raw : e.raw;
+    if (r.state === 'written' && r.job.src !== dst && !AR.history.sameBytes(local, onRytm)) {
+      if (active) {
+        S.pattern.raw.set(onRytm);
+        if (AR.groove) AR.groove.resetAll();          // baselines belonged to the old bytes
+        // Not a user edit: with "Link edits" on it must not be replayed on the selection.
+        AR.history.commit({ unlinked: true });
+        AR.rerender();
+      } else {
+        if (!e.history) e.history = AR.history.create(e.raw, {});
+        e.raw.set(onRytm);
+        AR.history.commitDoc(e.history, e.raw, {}, null);
+      }
     }
-    const ent = e || newSlotEntry(dst, bytes.slice(), r.job.meta, true);
-    ent.synced = bytes.slice(); ent.writeState = r.state; ent.error = null;
-    ent.kitNr = bytes[KIT_NUMBER_OFFSET] === 0xFF ? null : bytes[KIT_NUMBER_OFFSET];
-    B.entries.set(dst, ent);
+    e.synced = onRytm.slice();
+    e.writeState = r.state;
+    // A failed write stays marked until the slot's bytes change (see padState).
+    e.atWrite = r.state === 'mismatch' ? local.slice() : null;
+    e.error = null;
+    e.kitNr = local[KIT_NUMBER_OFFSET] === 0xFF ? null : local[KIT_NUMBER_OFFSET];
+    B.entries.set(dst, e);
   }
 
   async function writeInPlace() {
@@ -619,7 +636,7 @@
     if (!src.length) { setStatus('Select slots (⌘-click) or open a slot to write', 'err'); return; }
     if (!confirm('Write ' + compactNames(src) + ' to the Rytm, replacing what is stored there?\n\n' +
                  'The current contents are downloaded as a backup .syx first, and each slot is read back to check it.')) return;
-    const jobs = src.map(k => { const e = view(k); return { dst: k, raw: e.raw.slice(), meta: e.meta, label: e.name }; });
+    const jobs = src.map(k => { const e = view(k); return { dst: k, raw: e.raw.slice(), meta: e.meta, label: e.name, src: k }; });
     const res = await writeJobs(jobs, 'Write in place');
     if (res) for (const r of res) if (r.state !== 'error') noteWritten(r);
     render();
@@ -640,7 +657,8 @@
     for (const r of res) {
       if (r.state === 'error') continue;
       noteWritten(r);
-      B.staged.set(r.job.dst, r.job.src);
+      // Only a verified test copy may later be copied over its original.
+      if (r.state === 'written') B.staged.set(r.job.dst, r.job.src);
     }
     render();
   }
@@ -674,7 +692,7 @@
     for (const r of res) {
       if (r.state === 'error') continue;
       noteWritten(r);
-      B.staged.delete(r.job.test);
+      if (r.state === 'written') B.staged.delete(r.job.test);   // a mismatch can be copied again
     }
     render();
   }

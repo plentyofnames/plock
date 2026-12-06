@@ -174,18 +174,20 @@
     const patterns = new Map(), sent = [];
     for (let i = 0; i < 128; i++) patterns.set(i, blank.slice());
     const reply = (syx) => setTimeout(() => handleSysex(syx, false), 2);
-    return {
+    const fake = {
       patterns, sent,
+      dropWrites: false,     // true: pattern dumps are ignored, so the read-back differs
       output: {
         send(msg) {
           msg = Uint8Array.from(msg); sent.push(msg);
           const id = msg[6], nr = msg[9];
           if (id === 0x64) reply(buildSysexMessage(patterns.get(nr), { devId: 0, dumpId: 0x54, verHi: 1, verLo: 1, objNr: nr }));
           else if (id === 0x62) reply(buildSysexMessage(kit, { devId: 0, dumpId: 0x52, verHi: 1, verLo: 1, objNr: nr }));
-          else if (id === 0x54) patterns.set(nr, decodeSysex7to8(msg));
+          else if (id === 0x54 && !fake.dropWrites) patterns.set(nr, decodeSysex7to8(msg));
         },
       },
     };
+    return fake;
   }
 
   // Run fn(fake) with the fake Rytm connected and confirm() / downloads
@@ -295,6 +297,27 @@
     ok(O.isOn(S.pattern.raw, 0, 0), 'open A02 took its tweak');
     ok(!O.isOn(AR.bank.view(0).raw, 0, 0), 'A01 did not get A02\'s tweak');
     ok(!AR.bank.edited(0) && !AR.bank.edited(1), 'both clean');
+  }));
+
+  testAsync('bank: a write the Rytm did not take keeps the local edit and can be repeated', () => withFakeRytm(async (fake) => {
+    const S = AR.state, B = S.bank;
+    ok(await AR.bank.fetchSlots([0]), 'fetch ok');
+    AR.bank.activate(0);
+    AR.applyOps([{ op: 'trig', track: 'SD', step: 9, on: true }]);
+    fake.dropWrites = true;                                  // the read-back returns the old slot
+    await AR.bank.writeInPlace();
+    ok(O.isOn(S.pattern.raw, 1, 8), 'local edit kept after a mismatch');
+    ok(AR.bank.edited(0), 'A01 still differs from the Rytm');
+    eq(AR.bank.view(0).writeState, 'mismatch');
+    fake.dropWrites = false;
+    await AR.bank.writeInPlace();                            // the retry sends the edit, not the read-back
+    ok(O.isOn(fake.patterns.get(0), 1, 8), 'retry wrote the edit');
+    ok(!AR.bank.edited(0), 'clean after the retry');
+    eq(AR.bank.view(0).writeState, 'written');
+    // test bank: only a verified write is staged for copying back
+    fake.dropWrites = true;
+    await AR.bank.writeToTestBank();
+    eq(B.staged.size, 0, 'an unverified test write is not staged');
   }));
 
   if (window.Plock) test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {

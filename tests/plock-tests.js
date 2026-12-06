@@ -440,6 +440,17 @@
     AR.newPattern();
   });
 
+  test('preview: choke groups are the track pairs that share a voice', () => {
+    const g = AR.audio._chokeGroup;
+    const [RS, CP, BT, LT, MT, HT, OH, CY, CB] = [2, 3, 4, 5, 6, 7, 9, 10, 11];
+    ok(g(RS) && g(RS) === g(CP), 'RS / CP');
+    ok(g(MT) && g(MT) === g(HT), 'MT / HT');
+    ok(g(CH) && g(CH) === g(OH), 'CH / OH');
+    ok(g(CY) && g(CY) === g(CB), 'CY / CB');
+    eq([g(BD), g(1), g(BT), g(LT)], [0, 0, 0, 0], 'BD, SD, BT and LT have a voice each');
+    eq(new Set([g(RS), g(MT), g(CH), g(CY)]).size, 4, 'four separate groups');
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

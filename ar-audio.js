@@ -59,35 +59,19 @@
   const VOICE_ROLES = ['BD','SD','RS','CP','BT','LT','MT','HT','CH','OH','CY','CB'];
 
   // ─── Choke groups ──────────────────────────────────────────────────────
-  // On the Analog Rytm, CH and OH share a voice: a closed hat chokes any
-  // ringing open hat.  We model this by assigning machine IDs to choke
-  // groups.  When a voice in a group fires, all previously active voices
-  // in the same group are rapidly faded out.
+  // The Analog Rytm has eight voices for its twelve tracks: RS/CP, MT/HT,
+  // CH/OH and CY/CB each share one, so a hit on one track of a pair cuts
+  // whatever still rings on the other (a closed hat chokes the open hat).
+  // The pairs are tracks, whatever machine or locked sound plays on them —
+  // LT has a voice of its own even when it runs the same tom machine as MT.
+  // When a voice in a group fires, all previously active voices in the same
+  // group are rapidly faded out.
   const CHOKE_RSCP = 1;  // rimshot / clap
   const CHOKE_MTHT = 2;  // mid tom / hi tom
   const CHOKE_HH   = 3;  // closed hat / open hat
   const CHOKE_CYCB = 4;  // cymbal / cowbell
-  const MACHINE_CHOKE = {
-    // RS / CP
-    4:  CHOKE_RSCP,  // RS_HARD
-    5:  CHOKE_RSCP,  // RS_CLASSIC
-    6:  CHOKE_RSCP,  // CP_CLASSIC
-    // MT / HT  (XT_CLASSIC on tracks 6/7)
-    8:  CHOKE_MTHT,  // XT_CLASSIC (shared tom voice)
-    // CH / OH
-    9:  CHOKE_HH,    // CH_CLASSIC
-    17: CHOKE_HH,    // CH_METALLIC
-    24: CHOKE_HH,    // HH_BASIC
-    33: CHOKE_HH,    // HH_LAB
-    10: CHOKE_HH,    // OH_CLASSIC
-    18: CHOKE_HH,    // OH_METALLIC
-    // CY / CB
-    11: CHOKE_CYCB,  // CY_CLASSIC
-    19: CHOKE_CYCB,  // CY_METALLIC
-    25: CHOKE_CYCB,  // CY_RIDE
-    12: CHOKE_CYCB,  // CB_CLASSIC
-    20: CHOKE_CYCB,  // CB_METALLIC
-  };
+  //                    BD SD RS          CP          BT LT MT          HT          CH        OH        CY          CB
+  const TRACK_CHOKE = [ 0, 0, CHOKE_RSCP, CHOKE_RSCP, 0, 0, CHOKE_MTHT, CHOKE_MTHT, CHOKE_HH, CHOKE_HH, CHOKE_CYCB, CHOKE_CYCB ];
 
   // ─── Engine state ───────────────────────────────────────────────────────
   const E = {
@@ -751,7 +735,7 @@
     // Each bus auto-disconnects after VOICE_MAX_DUR to prevent node accumulation.
     const VOICE_MAX_DUR = 2.0;
     const trkLevel = (AR.state.ui.trackLevels[t] || 0) / 100;
-    const chokeGroup = MACHINE_CHOKE[machineId] || 0;
+    const chokeGroup = TRACK_CHOKE[t] || 0;
     function makeBus(atWhen) {
       const g = E.ctx.createGain();
       g.gain.value = sndVol * trkLevel;
@@ -1064,5 +1048,5 @@
 
   // Expose for debugging
   AR.audio = { start, stop, toggle, setFillMode, _state: E,
-               _advanceTrack: advanceTrack };
+               _advanceTrack: advanceTrack, _chokeGroup: (t) => TRACK_CHOKE[t] || 0 };
 })();

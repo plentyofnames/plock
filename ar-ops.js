@@ -243,6 +243,16 @@
   // ─── Whole steps ────────────────────────────────────────────────────────
   function occupied(raw, t, s) { return isOn(raw, t, s) || locksAt(raw, t, s).length > 0; }
 
+  // Anything on the step besides its swing mark: a trig or other trig flags,
+  // parameter locks, or step data that is not at its empty-step default.
+  function holdsData(raw, t, s) {
+    if ((getFlags(raw, t, s) & ~POSITION_FLAGS) !== 0 || locksAt(raw, t, s).length > 0) return true;
+    const empty = new Uint8Array(AR_TRACK_V5_SZ);
+    resetStepBytesAt(empty, 0, s);
+    const b = tb(t);
+    return STEP_OFFSETS.some(o => raw[b + o + s] !== empty[o + s]);
+  }
+
   function readStep(raw, t, s) {
     const b = tb(t);
     return { flags: getFlags(raw, t, s), bytes: STEP_OFFSETS.map(o => raw[b + o + s]), locks: locksAt(raw, t, s) };
@@ -689,7 +699,7 @@
     // primitives (0-based)
     getFlags, setFlags, isOn, setTrigOn, getField, setField, getCondition, setCondition,
     resetStepBytes, resetStepBytesAt, getLock, locksAt, setLock, setFine, clearLock, clearLocksAt,
-    usedSlots, readStep, writeStep, clearStep, moveStep, copyStep, occupied,
+    usedSlots, readStep, writeStep, clearStep, moveStep, copyStep, occupied, holdsData,
     // names
     resolveTrack, resolveStep, resolveParam, resolveCondition, paramName, conditionName, machineOf,
     // JSON ops, diff / replay, view

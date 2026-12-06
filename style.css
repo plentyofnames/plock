@@ -486,6 +486,17 @@ button:disabled { opacity: 0.35; cursor: default; }
 .step.has-plock:not(.has-sound-lock)::before {
   border-color: #cc44aa transparent transparent transparent; /* purple when no snd-lock */
 }
+/* A step without a trig that still holds locks (kept when its trig was
+   turned off, or put there by a batch edit): a small, dim corner */
+.step.kept-data:not(.has-sound-lock)::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0;
+  width: 0; height: 0;
+  border-style: solid;
+  border-width: 6px 6px 0 0;
+  border-color: rgba(204, 68, 170, 0.6) transparent transparent transparent;
+}
 /* Both active: purple diagonal stripe extending the sound-lock triangle's hypotenuse */
 .step.has-plock.has-sound-lock::after {
   content: '';
@@ -615,6 +626,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 /* Move-trig buttons in the step panel header */
 .sp-move { margin-left: auto; margin-right: 8px; display: inline-flex; gap: 3px; }
 .sp-move-btn { padding: 1px 7px; font-size: 0.95em; letter-spacing: 0; }
+.sp-clear-btn:not(:first-child) { margin-left: 5px; }
 
 .sp-sections {
   display: flex;

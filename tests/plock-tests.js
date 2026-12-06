@@ -492,6 +492,31 @@
     AR.newPattern();
   });
 
+  test('grid: a step that keeps locks after its trig was turned off is marked; Clear empties it', () => {
+    AR.newPattern();
+    const raw = AR.state.pattern.raw;
+    const cell = (s, t) => document.querySelector('#grid .track-row[data-track="' + t + '"] .step[data-step="' + s + '"]');
+    AR.applyOps([{ op: 'trig', track: 'BD', step: 3, on: true }, { op: 'lock', track: 'BD', step: 3, param: 'AMP.VOL', value: 50 },
+                 { op: 'velocity', track: 'BD', step: 3, value: 90 }]);
+    ok(!cell(2, BD).classList.contains('kept-data'), 'a step with a trig is not marked');
+    cell(2, BD).click();                                      // trig off: the lock and the velocity stay
+    eq(O.getLock(raw, BD, 2, 0x1F), { value: 50, fine: null });
+    ok(cell(2, BD).classList.contains('kept-data'), 'now it is');
+    ok(/locks kept/.test(cell(2, BD).title), 'and the tooltip says why');
+    ok(!cell(4, BD).classList.contains('kept-data'), 'an empty step is not marked');
+    openStepPanel(BD, 2);
+    const btn = document.querySelector('.step-panel .sp-clear-btn');
+    ok(btn, 'the step panel offers Clear');
+    btn.click();
+    eq([O.getLock(raw, BD, 2, 0x1F), O.getField(raw, BD, 2, 'velocity'), O.holdsData(raw, BD, 2)], [null, 0xFF, false]);
+    ok(!cell(2, BD).classList.contains('kept-data'), 'mark gone');
+    ok(O.getFlags(raw, BD, 3) & AR_TRIG_SWING, 'a swing mark alone is not data');
+    ok(!O.holdsData(raw, BD, 3));
+    AR.history.undo();
+    eq(O.getLock(raw, BD, 2, 0x1F), { value: 50, fine: null }, 'undo brings the step back');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

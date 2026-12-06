@@ -169,6 +169,15 @@ var setStatus = AR.setStatus;
         if (isMute)              cls += ' mute';
         if (hasPlock)            cls += ' has-plock';
       }
+      // Turning a trig off keeps what is stored on its step (turning it on
+      // again brings it all back), and a batch edit can put locks on a step
+      // without a trig.  On the Rytm they do nothing until a trig is there,
+      // but they are sent with the pattern and take lock slots, so the step
+      // is marked.  (Micro-timing is left out: a groove writes it on every
+      // step of its track.)  The step panel's Clear button empties the step.
+      const keepsData = !beyond && !isOn && (
+        plockMap[t][stepIdx] !== 0 || noteLocked || veloLocked || lenLocked || hasTrigCond);
+      if (keepsData) cls += ' kept-data';
       if (hasSoundLock) cls += ' has-sound-lock';
       if (beyond) cls += ' inactive';
 
@@ -236,6 +245,7 @@ var setStatus = AR.setStatus;
       cell.title = TRACK_NAMES[t] + ' · step ' + (stepIdx + 1)
         + (isLockTrig ? ' · LOCK' : isOn ? ' · TRIG' : '')
         + (modParts.length ? ' [' + modParts.join(', ') + ']' : '')
+        + (keepsData ? ' · locks kept without a trig (⌘/ctrl-click, then Clear, removes them)' : '')
         + (beyond ? ' · beyond' : '')
         + '\nclick: trig · alt: lock · shift: mute · ' + (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'ctrl') + ': inspect';
 
@@ -878,9 +888,9 @@ var setStatus = AR.setStatus;
       // Move the trig (with all its step data and locks) one step earlier or
       // later; the panel follows it.  With linked editing on, the same move is
       // replayed on the linked patterns (see ar-bank.js).
+      const mv = document.createElement('span');
+      mv.className = 'sp-move';
       if (!beyond && AR.ops.occupied(S.pattern.raw, t, s)) {
-        const mv = document.createElement('span');
-        mv.className = 'sp-move';
         for (const [label, by, tip] of [['◀', -1, 'Move trig one step earlier'], ['▶', 1, 'Move trig one step later']]) {
           const b = document.createElement('button');
           b.className = 'sp-move-btn';
@@ -900,8 +910,24 @@ var setStatus = AR.setStatus;
           });
           mv.appendChild(b);
         }
-        hdr.appendChild(mv);
       }
+      // Empty the step: the trig and everything stored on it.  Turning a trig
+      // off in the grid keeps its locks; this is how they are removed.
+      if (!beyond && AR.ops.holdsData(S.pattern.raw, t, s)) {
+        const clr = document.createElement('button');
+        clr.className = 'sp-move-btn sp-clear-btn';
+        clr.textContent = 'Clear';
+        clr.title = 'Remove the trig and everything stored on this step: parameter locks, note / velocity / length, ' +
+                    'trig condition, micro-timing, retrig settings and sound lock';
+        clr.addEventListener('click', (e) => {
+          e.stopPropagation();
+          AR.ops.clearStep(S.pattern.raw, t, s);
+          if (AR.groove) AR.groove.syncStep(t, s);      // keep an engaged groove's baseline in step
+          refreshAfterEdit();
+        });
+        mv.appendChild(clr);
+      }
+      if (mv.firstChild) hdr.appendChild(mv);
       hdr.appendChild(closeBtn);
       panel.appendChild(hdr);
 

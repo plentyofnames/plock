@@ -19,7 +19,9 @@ changes to the .js files need no rebuild. Commit the resulting studio.html.
 
 The password lives in .studio-password in the repo root (git-ignored, mode
 600). The first build generates a strong random one there; later builds reuse
-it, so a rebuild needs no input. Options:
+it, so a rebuild needs no input. A rebuild with the same password also keeps
+the salt of the page already built, hence the same key: browsers that chose
+"Remember on this device" stay unlocked. Options:
     --new-password   generate a fresh random password (old remembered logins stop working)
     --set-password   type your own at the prompt (saved to .studio-password)
 PLOCK_STUDIO_PASSWORD in the environment overrides everything (tests).
@@ -33,6 +35,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 from pathlib import Path
@@ -126,6 +129,26 @@ GATE = """<!DOCTYPE html>
 """
 
 
+def reuse_salt(page: Path, password: str) -> bytes | None:
+    """The salt of the page already built, if this password still opens it.
+
+    The browser remembers the derived key, not the password, so a new salt
+    would lock out every remembered device on each rebuild. A different
+    password (or iteration count) gets a fresh salt.
+    """
+    try:
+        m = re.search(r"var P = (\{.*?\});", page.read_text(encoding="utf-8"))
+        old = json.loads(m.group(1))
+        if old["iter"] != ITERATIONS:
+            return None
+        salt = base64.b64decode(old["salt"])
+        key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, ITERATIONS, 32)
+        AESGCM(key).decrypt(base64.b64decode(old["iv"]), base64.b64decode(old["ct"]), None)
+        return salt
+    except Exception:       # no page yet, another password, or not a page this script wrote
+        return None
+
+
 def main() -> int:
     src = (ROOT / "plock.html").read_text(encoding="utf-8")
     marker = "<head>"
@@ -167,8 +190,9 @@ def main() -> int:
         PASSWORD_FILE.write_text(password + "\n", encoding="utf-8")
         print(f"Password saved to {PASSWORD_FILE} (git-ignored).")
 
-    salt = secrets.token_bytes(16)
-    iv = secrets.token_bytes(12)
+    out = Path(os.environ.get("PLOCK_STUDIO_OUT", ROOT / "studio.html"))
+    salt = reuse_salt(out, password) or secrets.token_bytes(16)
+    iv = secrets.token_bytes(12)        # new for every build: one key, never the same nonce twice
     key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, ITERATIONS, 32)
     ct = AESGCM(key).encrypt(iv, inner.encode("utf-8"), None)
     payload = {
@@ -177,7 +201,6 @@ def main() -> int:
         "iv": base64.b64encode(iv).decode(),
         "ct": base64.b64encode(ct).decode(),
     }
-    out = Path(os.environ.get("PLOCK_STUDIO_OUT", ROOT / "studio.html"))
     out.write_text(GATE.replace("__PAYLOAD__", json.dumps(payload)), encoding="utf-8")
     print(f"Wrote {out} ({out.stat().st_size // 1024} KB). Commit it; rebuild after plock.html changes.")
     return 0

@@ -120,8 +120,9 @@ Rytm and edit in the browser; it cannot send or write to the Rytm.
 The password is kept in `.studio-password` in the repo root (git-ignored): the
 first build generates a random one, later builds reuse it (`--new-password`
 for a fresh one, `--set-password` to type your own). Rebuild whenever
-`plock.html` changes (JS-only changes need no rebuild); each rebuild asks
-remembered browsers for the password once more.
+`plock.html` changes (JS-only changes need no rebuild). A rebuild with the
+same password keeps remembered browsers unlocked; a new password asks them
+for it once more.
 "Remember on this device" keeps the key in the browser; `studio.html?logout`
 forgets it. The password hides the page, not the code: the JavaScript is
 public like the rest of this repo, and the adapter only talks to a server on

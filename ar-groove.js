@@ -25,6 +25,10 @@
 // feel is engaged must go through AR.groove.setStepMicro, which folds them into
 // the baseline; otherwise the next recompute would overwrite them.
 //
+// The state (template, amount, baseline per track) travels with its pattern:
+// in the undo history, in the saved session, and per entry in the bank
+// working set (serialize / restore / reconcile below).
+//
 // Depends on: ar-state.js, ar-constants.js
 
 (function () {
@@ -241,5 +245,55 @@
 
     // Forget all groove state (called when a new pattern is loaded).
     resetAll() { S.ui.groove = {}; },
+
+    // The groove state belongs to its pattern: it is saved with the session
+    // and kept per bank entry.  Otherwise the controls would read "None" over
+    // timing that still has the feel in it, and choosing the feel again would
+    // take that timing as the baseline and add the feel a second time.
+
+    // Plain-data copy of a groove state, for saving.
+    serialize(g) {
+      const out = {};
+      for (const k of Object.keys(g || {})) {
+        const st = g[k];
+        if (!st || st.tpl === 'none' || !TEMPLATES[st.tpl]) continue;
+        out[k] = { tpl: st.tpl, amt: st.amt, base: st.base ? Array.from(st.base) : null };
+      }
+      return out;
+    },
+
+    // Take a saved groove state (see serialize) for the open pattern.
+    restore(data) {
+      const g = {};
+      for (const k of Object.keys(data || {})) {
+        const d = data[k], t = Number(k);
+        if (!(t >= 0 && t < AR_NUM_TRACKS) || !d || d.tpl === 'none' || !TEMPLATES[d.tpl]) continue;
+        const hasBase = Array.isArray(d.base) && d.base.length === AR_NUM_STEPS;
+        g[t] = { tpl: d.tpl, amt: Math.max(-100, Math.min(100, d.amt | 0)),
+                 base: hasBase ? Int8Array.from(d.base) : null };
+      }
+      S.ui.groove = g;
+      AR.groove.reconcile();
+    },
+
+    // Bring the baselines in line with the open pattern's µT bytes.  A
+    // baseline predicts its byte (baseline + offset, clamped).  Where the
+    // byte says otherwise, the pattern was changed while this state was put
+    // away — e.g. a linked edit on a slot that was not open — and the byte
+    // wins, so the next groove change does not undo that edit.
+    reconcile() {
+      const raw = S.pattern.raw;
+      if (!raw || !S.ui.groove) return;
+      for (const k of Object.keys(S.ui.groove)) {
+        const t = Number(k), st = S.ui.groove[k];
+        if (!st || !st.base) continue;
+        const o = 4 + t * AR_TRACK_V5_SZ + MICRO_TIMING_OFFSET;
+        for (let s = 0; s < AR_NUM_STEPS; s++) {
+          const cur = low6ToSigned(raw[o + s] & UTIME_VALUE_MASK);
+          const off = currentOffset(t, s);
+          if (clampUnit(st.base[s] + off) !== cur) st.base[s] = cur - off;
+        }
+      }
+    },
   };
 })();

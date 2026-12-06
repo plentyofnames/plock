@@ -171,12 +171,14 @@ AR.isTrackAudible = function(t) {
     if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }   // this save covers it
     var P = AR.state.pattern;
     if (!P.raw) return;
-    var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name, dirty: P.dirty };
+    var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name, dirty: P.dirty,
+                groove: AR.state.ui.groove };
     var bank = AR.state.bank;
     if (bank && bank.active !== 'wb') {
       var wb = bank.entries.get('wb');
       if (!wb || !wb.raw) return;        // no workbuffer pattern: keep the last saved session
-      src = { raw: wb.raw, kit: wb.kit || null, kitSyx: wb.kitSyx || null, syxMeta: wb.meta, name: wb.name, dirty: wb.dirty };
+      src = { raw: wb.raw, kit: wb.kit || null, kitSyx: wb.kitSyx || null, syxMeta: wb.meta, name: wb.name, dirty: wb.dirty,
+              groove: wb.groove };
     }
     try {
       var data = {
@@ -188,6 +190,8 @@ AR.isTrackAudible = function(t) {
         // edited since it was loaded, and whether the Rytm or a file has those edits
         dirty:        !!src.dirty,
         safe:         AR.isSafe(src.raw),
+        // groove template, amount and baseline per track (see ar-groove.js)
+        groove:       AR.groove ? AR.groove.serialize(src.groove) : null,
         soundPool:    serializeMap(P.soundPool),
         soundPoolSyx: serializeMap(P.soundPoolSyx),
       };
@@ -229,6 +233,10 @@ AR.isTrackAudible = function(t) {
       var P = AR.state.pattern;
       P.dirty = !!data.dirty;
       if (data.safe) AR.markSafe(raw);
+      if (AR.groove && data.groove) {
+        AR.groove.restore(data.groove);
+        if (AR.history) AR.history.reset();      // the first undo state carries the groove too
+      }
       P.soundPool    = deserializeMap(data.soundPool);
       P.soundPoolSyx = deserializeMap(data.soundPoolSyx);
 

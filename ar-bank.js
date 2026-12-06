@@ -85,12 +85,14 @@
     const key = B.active;
     const e = B.entries.get(key) || { key };
     e.raw = P.raw; e.meta = P.syxMeta; e.name = P.name; e.history = P.history; e.dirty = P.dirty;
+    e.groove = S.ui.groove;
     if (key === 'wb') { e.kit = P.kit; e.kitSyx = P.kitSyx; }
     B.entries.set(key, e);
   }
 
-  // Open an entry in the editor.  Groove controls start fresh (the timing
-  // they wrote stays in the bytes); everything else is restored as it was.
+  // Open an entry in the editor, as it was left — its groove settings too
+  // (brought in line with the bytes, which a linked edit may have changed
+  // while the entry was not open).
   function activate(key) {
     if (key === B.active && S.pattern.raw) return;
     const target = B.entries.get(key);
@@ -100,9 +102,10 @@
     if (audio) AR.audio.stop();
     const P = S.pattern;
     P.raw = target.raw; P.syxMeta = target.meta; P.name = target.name; P.dirty = !!target.dirty;
-    if (!target.history) target.history = AR.history.create(target.raw, {});
+    S.ui.groove = target.groove || {};
+    if (AR.groove) AR.groove.reconcile();
+    if (!target.history) target.history = AR.history.create(target.raw, S.ui.groove);
     P.history = target.history;
-    S.ui.groove = {};
     B.active = key;
     // A slot whose kit isn't known keeps showing the previous one (noted below).
     const k = entryKit(key, target);
@@ -139,6 +142,7 @@
       e.kitNr = raw[KIT_NUMBER_OFFSET] === 0xFF ? null : raw[KIT_NUMBER_OFFSET];
       e.kit = e.kitSyx = null;                      // read from the Rytm: its stored kit applies
       B.entries.set(slot, e);
+      if (AR.groove) AR.groove.resetAll();          // baselines belonged to the old bytes
       AR.history.reset();
       AR.rerender();
       return true;
@@ -290,6 +294,7 @@
       // the open slot itself is in the file: load the file's bytes into it
       S.pattern.raw.set(raw);
       S.pattern.syxMeta = e.meta;
+      if (AR.groove) AR.groove.resetAll();          // baselines belonged to the old bytes
       AR.history.reset();
       e.raw = S.pattern.raw;
       e.history = S.pattern.history;
@@ -653,6 +658,7 @@
       } else {
         if (!e.history) e.history = AR.history.create(e.raw, {});
         e.raw.set(onRytm);
+        e.groove = null;                              // baselines belonged to the old bytes
         AR.history.commitDoc(e.history, e.raw, {}, null);
       }
     }

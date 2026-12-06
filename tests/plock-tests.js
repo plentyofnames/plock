@@ -211,6 +211,48 @@
     AR.newPattern();
   });
 
+  test('groove: the feel is kept with its pattern across a reload and a slot switch, and is not added twice', () => {
+    const S = AR.state, B = S.bank;
+    const micro = () => Array.from({ length: 16 }, (_, s) => O.getField(S.pattern.raw, CH, s, 'micro'));
+    try {
+      AR.newPattern();
+      AR.applyOps([{ op: 'trig', track: 'CH', step: 2, on: true }, { op: 'micro', track: 'CH', step: 2, value: 3 }]);
+      AR.groove.setTemplate(CH, 'shape0');
+      AR.refreshAfterEdit();
+      const grooved = micro();
+      ok(grooved[1] > 3 && grooved[2] > 0, 'the shuffle moved the off-beats: ' + grooved.join(','));
+
+      // reload: session saved, page starts again, session restored
+      AR.saveSession();
+      AR.newPattern();
+      ok(AR.loadSession(), 'session restored');
+      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['shape0', 100], 'template and amount are back');
+      eq(micro(), grooved);
+      AR.groove.setTemplate(CH, 'shape0');
+      eq(micro(), grooved, 'choosing the feel again adds nothing');
+      AR.groove.setAmount(CH, 0);
+      eq(micro().slice(0, 4), [0, 3, 0, 0], 'amount 0 gives the manual timing back');
+      AR.groove.setAmount(CH, 100);
+      eq(micro(), grooved);
+      AR.refreshAfterEdit();
+
+      // another pattern has its own (no) groove; coming back restores this one's
+      AR.bank.addFromFile(4, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.afterFileLoad(true);
+      eq(Object.keys(S.ui.groove).length, 0, 'the other slot starts without a groove');
+      // meanwhile the workbuffer pattern's timing is changed behind the groove's back
+      const wb = B.entries.get('wb').raw;
+      O.setField(wb, CH, 5, 'micro', 9);
+      AR.bank.activate('wb');
+      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['shape0', 100], 'the groove came back with its pattern');
+      AR.groove.setAmount(CH, 100);
+      eq(O.getField(S.pattern.raw, CH, 5, 'micro'), 9, 'and a change made meanwhile is not overwritten');
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+      AR.newPattern();
+    }
+  });
+
   // ── .syx files ──
   test('file: a kit saved next to a stored pattern goes to that slot, not to the workbuffer', () => {
     const S = AR.state, B = S.bank;

@@ -6,8 +6,11 @@
 //
 // The timing math here MIRRORS ar-audio.js so the exported MIDI matches what the
 // built-in preview plays: 2880-PPQN grid, per-track speed, micro-timing, swing,
-// and retrig expansion.  Constants/offsets come from ar-constants.js (globals);
-// getTrigFlags() from ar-sysex.js.
+// retrig expansion and the master-length restart.  What a file cannot hold is
+// chance: trigs with a probability or a trig condition are exported as if they
+// always played, or left out (the "Conditional trigs" option).
+// Constants/offsets come from ar-constants.js (globals); getTrigFlags() and the
+// shared length / swing rules from ar-sysex.js.
 //
 // Depends on: ar-state.js, ar-constants.js, ar-sysex.js
 
@@ -80,6 +83,9 @@
     micro:   true,
     noteLen: true,
     retrigs: true,
+    // Trigs that do not play every time (probability, FILL, A:B …).  A MIDI
+    // file has no "sometimes": they are either in it or left out.
+    conditional: true,
   };
   (function loadCfg() {
     try {
@@ -94,6 +100,7 @@
       if (saved && typeof saved.micro   === 'boolean') cfg.micro   = saved.micro;
       if (saved && typeof saved.noteLen === 'boolean') cfg.noteLen = saved.noteLen;
       if (saved && typeof saved.retrigs === 'boolean') cfg.retrigs = saved.retrigs;
+      if (saved && typeof saved.conditional === 'boolean') cfg.conditional = saved.conditional;
     } catch (e) {}
   })();
   function saveCfg() {
@@ -139,6 +146,16 @@
     return nSteps * stepDur;
   }
 
+  // Does the trig on step s play on every pass?  No trig condition and a
+  // track probability of 100 %, or a condition that always holds (100 %, and
+  // !FILL as long as nobody holds FILL).
+  const COND_100_PCT = 21, COND_NOT_FILL = 23;
+  function playsEveryTime(raw, base, s) {
+    const cond = readTrigCondition(raw, base, s);
+    if (cond === TRIG_CONDITION_NONE) return raw[base + TRIG_PROBABILITY_OFFSET] >= 100;
+    return cond === COND_100_PCT || cond === COND_NOT_FILL;
+  }
+
   // ─── Build the note event list for one track ─────────────────────────────
   // Returns { events: [{tick, dur, vel}], loopTicks } or null if no audible trigs.
   function buildTrackNotes(t, meta) {
@@ -147,19 +164,30 @@
     const trigBits = raw.subarray(base + TRIG_BITS_OFFSET, base + 112);
     const stepDur  = trackStepTicks(t, meta);
     const nSteps   = trackNumSteps(t, meta);
-    const loopTicks = Math.round(nSteps * stepDur);
+    const ownLoop  = Math.round(nSteps * stepDur);
+    // Advanced mode with a master length: the Rytm restarts every track at
+    // the master boundary.  A track whose loop fits into the master length a
+    // whole number of times sounds the same either way and keeps its own
+    // loop; any other track is exported as one master cycle — its loop
+    // repeated, and cut off where the restart comes.
+    const masterSteps = meta.masterLenRaw === 0 ? 1024 : meta.masterLenRaw;   // 0 = 1024, 1 = INF
+    const masterTicks = (meta.scaleMode && masterSteps >= 2) ? masterSteps * TICKS_PER_STEP_1X : 0;
+    const loopTicks = (masterTicks && masterTicks % ownLoop !== 0) ? masterTicks : ownLoop;
+    const stepsInLoop = Math.ceil(loopTicks / stepDur);
     const defVelo  = raw[base + DEFAULT_VELOCITY_OFFSET];
     const defLen   = raw[base + DEFAULT_NOTE_LEN_OFFSET];
 
     const events = [];
 
-    for (let s = 0; s < nSteps; s++) {
+    for (let i = 0; i < stepsInLoop; i++) {
+      const s        = i % nSteps;
       const flags    = getTrigFlags(trigBits, s);
       const enabled  = (flags & AR_TRIG_ENABLE) !== 0;
       const muted    = (flags & AR_TRIG_MUTE)   !== 0;
       // A trig with neither SYN nor SMP switch is a silent "lock trig".
       const voices   = (flags & (AR_TRIG_SYN_PL_SW | AR_TRIG_SMP_PL_SW)) !== 0;
       if (!enabled || muted || !voices) continue;
+      if (!cfg.conditional && !playsEveryTime(raw, base, s)) continue;
 
       const accent   = (flags & AR_TRIG_ACCENT) !== 0;
 
@@ -174,7 +202,7 @@
       const swingTicks = patternSwingDelay(flags, meta.swingAmount, stepDur);
 
       // May fall outside [0, loopTicks) — foldToLoop wraps it afterwards.
-      const hitTick = Math.round(s * stepDur + microTicks + swingTicks);
+      const hitTick = Math.round(i * stepDur + microTicks + swingTicks);
 
       // Velocity: per-step lock or track default, with accent boost.
       const veloLoc = raw[base + VELOCITY_OFFSET + s];
@@ -351,7 +379,10 @@
     desc.className = 'modal-desc';
     desc.innerHTML = 'One Standard MIDI File per track (only tracks with trigs). ' +
       'Each file triggers the note set below, so per-track lengths loop independently ' +
-      'for polymeters. Drag each onto its voice / Drum&nbsp;Machine&nbsp;Designer pad.';
+      'for polymeters. Drag each onto its voice / Drum&nbsp;Machine&nbsp;Designer pad. ' +
+      'With a master length, a track it cuts short is exported as one master cycle. ' +
+      'A MIDI file plays every note every time: trigs with a probability or a trig ' +
+      'condition are either all in the file or, with the box below unticked, left out.';
     panel.appendChild(desc);
 
     // Note-map grid (two columns)
@@ -397,6 +428,7 @@
     opts.appendChild(checkbox('micro',   'Micro-timing'));
     opts.appendChild(checkbox('noteLen', 'Note length'));
     opts.appendChild(checkbox('retrigs', 'Expand retrigs'));
+    opts.appendChild(checkbox('conditional', 'Conditional trigs'));
 
     const chWrap = document.createElement('label');
     chWrap.className = 'midi-opt midi-chan';

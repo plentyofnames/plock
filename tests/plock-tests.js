@@ -451,6 +451,47 @@
     eq(new Set([g(RS), g(MT), g(CH), g(CY)]).size, 4, 'four separate groups');
   });
 
+  test('preview: a tempo change keeps the position; the playhead shows the step the scheduler started', () => {
+    const E = AR.audio._state;
+    E.bpm = 120; E.tickDur = 60 / (120 * 2880); E.startTime = 10;
+    const posBefore = (12 - E.startTime) / E.tickDur;                  // 2 s in at 120 BPM
+    AR.audio._retime(60, 12);
+    eq(E.bpm, 60);
+    ok(Math.abs((12 - E.startTime) / E.tickDur - posBefore) < 1e-6, 'same tick position right after the change');
+    ok(Math.abs((13 - E.startTime) / E.tickDur - (posBefore + 2880)) < 1e-6, 'and half the pace from there');
+    // a 16-step loop that was shortened to 3 steps while playing: 0 1 2 0 …
+    const sched = [{ tick: 0, step: 0 }, { tick: 720, step: 1 }, { tick: 1440, step: 2 }, { tick: 2160, step: 0 }];
+    eq(AR.audio._stepShowing(sched.slice(), -5), -1, 'nothing before the first step');
+    eq([800, 1500, 2200].map(tick => AR.audio._stepShowing(sched.slice(), tick)), [1, 2, 0]);
+  });
+
+  test('export: master restart cuts a track that does not fit; conditional trigs can be left out', () => {
+    AR.newPattern();
+    const raw = AR.state.pattern.raw, X = AR.midiExport;
+    const SD = 1, RS = 2, CP = 3;
+    const steps = (t, n) => { raw[4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET] = n; };
+    raw[SCALE_MODE_OFFSET] = 1; writeU16BE(raw, MASTER_LENGTH_OFFSET, 16);
+    steps(SD, 12); steps(RS, 8);
+    AR.applyOps([{ op: 'trig', track: 'SD', step: 1, on: true }, { op: 'trig', track: 'RS', step: 1, on: true },
+                 { op: 'trig', track: 'CP', step: 1, on: true }, { op: 'trig', track: 'CP', step: 5, on: true },
+                 { op: 'cond', track: 'CP', step: 5, value: '1:2' }]);
+    const sd = X._trackNotes(SD);
+    eq([sd.loopTicks, sd.events.map(e => e.tick)], [16 * 720, [0, 12 * 720]], '12 steps under a 16-step master: one master cycle');
+    eq(X._trackNotes(RS).loopTicks, 8 * 720, '8 steps fit twice: its own loop');
+    writeU16BE(raw, MASTER_LENGTH_OFFSET, 1);                          // INF: no restart
+    eq(X._trackNotes(SD).loopTicks, 12 * 720);
+    const was = X._cfg.conditional;
+    try {
+      X._cfg.conditional = true;
+      eq(X._trackNotes(CP).events.length, 2, 'all trigs by default');
+      X._cfg.conditional = false;
+      eq(X._trackNotes(CP).events.map(e => e.tick), [0], 'the 1:2 trig is left out');
+      raw[4 + CP * AR_TRACK_V5_SZ + TRIG_PROBABILITY_OFFSET] = 50;
+      eq(X._trackNotes(CP), null, 'and so is every trig of a track with 50 % probability');
+    } finally { X._cfg.conditional = was; }
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

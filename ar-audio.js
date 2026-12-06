@@ -95,8 +95,7 @@
     firstPlayCycle:null,    // Int8Array[13]: set to 0 after first cycle completes
 
     // Visual playhead
-    highlightTrack: 0,
-    highlightStep:  -1,
+    highlightSteps: null,    // Int32Array[12]: step shown per track
     rafId:          null,
 
     // Choke groups: group id → array of { gain, when } for active voices
@@ -864,6 +863,11 @@
         ts.stepIdx = 0;
       }
       play(ts, t, ev.tick);
+      // For the playhead: which step starts when.  (Capped — the playhead
+      // empties it only while the page is visible.)
+      if (!ts.sched) ts.sched = [];
+      ts.sched.push({ tick: ev.tick, step: ts.stepIdx });
+      if (ts.sched.length > 256) ts.sched.splice(0, ts.sched.length - 256);
       ts.lastTick = ev.tick;
       ts.nextTick = ev.tick + ts.stepDur;
       ts.stepIdx++;
@@ -875,22 +879,33 @@
     }
   }
 
+  // Change the tempo while playing: the position (in ticks) at time `now`
+  // stays where it is, and time runs at the new pace from there.
+  function retime(bpm, now) {
+    const nowTick = (now - E.startTime) / E.tickDur;
+    E.bpm     = bpm;
+    E.tickDur = 60 / (bpm * 2880);
+    E.startTime = now - nowTick * E.tickDur;
+  }
+
   function schedulerTick() {
     if (!E.playing) return;
-    const horizon = E.ctx.currentTime + SCHEDULE_AHEAD;
     const meta = getPatternMeta();
     if (!meta) { stop(); return; }
+    // BPM edited (or a pattern with another tempo opened) during playback
+    if (meta.bpm && meta.bpm !== E.bpm) retime(meta.bpm, E.ctx.currentTime);
+    const horizon = E.ctx.currentTime + SCHEDULE_AHEAD;
 
     // Convert horizon wall time → tick horizon
     const horizonTick = (horizon - E.startTime) / E.tickDur;
 
-    // Master-restart boundary (advanced mode only, masterLenRaw ≥ 2).
-    // masterLenRaw == 1 means "infinite" — no master restart.
-    // Unit: 1/16 step @1×, so masterLoopTicks = masterLenRaw * TICKS_PER_STEP_1X.
-    const masterLoopTicks = (meta.scaleMode && meta.masterLenRaw >= 2)
-      ? meta.masterLenRaw * TICKS_PER_STEP_1X
+    // Master-restart boundary (advanced mode only).  A stored master length
+    // of 1 means "infinite" — no master restart — and 0 means 1024 steps.
+    // Unit: 1/16 step @1×, so masterLoopTicks = steps * TICKS_PER_STEP_1X.
+    const masterSteps = meta.masterLenRaw === 0 ? 1024 : meta.masterLenRaw;
+    const masterLoopTicks = (meta.scaleMode && masterSteps >= 2)
+      ? masterSteps * TICKS_PER_STEP_1X
       : 0;
-    E.masterLoopTicks = masterLoopTicks;   // cached for playhead
 
     // Advance each track
     for (let t = 0; t < 12; t++) {
@@ -906,9 +921,19 @@
   }
 
   // ─── Playhead highlight (visual feedback in grid) ───────────────────────
-  // In advanced mode each track has its own length / speed, so the playhead
-  // must be computed per-track.  We store the last highlighted step per
-  // track so we only touch the DOM when it actually changes.
+  // Each track has its own playhead.  It shows the step the scheduler started
+  // last on that track (ts.sched), not a position worked out from the clock:
+  // a length, speed or tempo change during playback, or a master restart
+  // that cuts a loop short, moves the two apart.  We store the last
+  // highlighted step per track so we only touch the DOM when it changes.
+
+  // From a track's list of { tick, step } in play order: the step whose time
+  // has come last, or -1 when none has yet.  Drops the entries before it.
+  function stepShowing(sched, nowTick) {
+    while (sched.length > 1 && sched[1].tick <= nowTick) sched.shift();
+    return (sched.length && sched[0].tick <= nowTick) ? sched[0].step : -1;
+  }
+
   function updatePlayhead() {
     if (!E.playing) return;
     const ctx = E.ctx;
@@ -922,24 +947,11 @@
       if (nowTick < 0) { E.rafId = requestAnimationFrame(updatePlayhead); return; }
       if (!E.highlightSteps) E.highlightSteps = new Int32Array(12).fill(-1);
       let anyChanged = false;
-      const masterLoopTicks = E.masterLoopTicks || 0;
       for (let t = 0; t < 12; t++) {
         const ts = TS[t];
-        if (!ts || !ts.nSteps || !ts.stepDur) continue;
-        let curStep;
-        if (masterLoopTicks > 0) {
-          // Master restart: tracks snap to step 0 at each master boundary, so
-          // position within the master cycle drives the playhead.  If the
-          // track loop is shorter than the master cycle, the track repeats
-          // within it — hence the second modulo.
-          const inMaster = ((nowTick % masterLoopTicks) + masterLoopTicks) % masterLoopTicks;
-          const stepInMaster = Math.floor(inMaster / ts.stepDur);
-          curStep = stepInMaster % ts.nSteps;
-        } else {
-          const loopTicks = ts.stepDur * ts.nSteps;
-          const posInLoop = ((nowTick % loopTicks) + loopTicks) % loopTicks;
-          curStep = Math.floor(posInLoop / ts.stepDur);
-        }
+        if (!ts || !ts.sched) continue;
+        const curStep = stepShowing(ts.sched, nowTick);
+        if (curStep < 0) continue;
         if (curStep !== E.highlightSteps[t]) {
           E.highlightSteps[t] = curStep;
           anyChanged = true;
@@ -1006,7 +1018,7 @@
     const btn = document.getElementById('btn-play');
     if (btn) { btn.textContent = '▶ Play'; btn.classList.remove('playing'); }
     // Clear highlight
-    E.highlightStep = -1;
+    E.highlightSteps = null;
     const grid = document.getElementById('grid');
     if (grid) grid.querySelectorAll('.step.playhead').forEach(el => el.classList.remove('playhead'));
   }
@@ -1048,5 +1060,5 @@
 
   // Expose for debugging
   AR.audio = { start, stop, toggle, setFillMode, _state: E,
-               _advanceTrack: advanceTrack, _chokeGroup: (t) => TRACK_CHOKE[t] || 0 };
+               _advanceTrack: advanceTrack, _retime: retime, _stepShowing: stepShowing, _chokeGroup: (t) => TRACK_CHOKE[t] || 0 };
 })();

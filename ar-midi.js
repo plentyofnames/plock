@@ -260,15 +260,24 @@ function onMidiMessage(ev) {
   const data = ev.data;
   for (let i = 0; i < data.length; i++) {
     const b = data[i];
+    // Realtime bytes (clock, start / stop, active sensing) may come in the
+    // middle of any message, a SysEx included, and are not part of it.
+    if (b >= 0xF8) continue;
     if (b === SYSEX_START) {
       S.midi.inSysex  = true;
       S.midi.sysexBuf = [SYSEX_START];
     } else if (S.midi.inSysex) {
-      S.midi.sysexBuf.push(b);
       if (b === SYSEX_END) {
+        S.midi.sysexBuf.push(b);
         S.midi.inSysex = false;
         handleSysex(new Uint8Array(S.midi.sysexBuf));
         S.midi.sysexBuf = [];
+      } else if (b >= 0x80) {
+        // Any other status byte means the SysEx was cut short: drop it.
+        S.midi.inSysex  = false;
+        S.midi.sysexBuf = [];
+      } else {
+        S.midi.sysexBuf.push(b);
       }
     }
   }

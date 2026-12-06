@@ -261,6 +261,28 @@
     AR.newPattern();
   });
 
+  test('midi: realtime bytes inside a SysEx dump are skipped, another status byte drops it', () => {
+    const S = AR.state;
+    AR.newPattern();
+    const r = fresh(); O.setTrigOn(r, BD, 0, true);
+    const pat = buildSysexMessage(r, { devId: 0, dumpId: AR_SYSEX_DUMPX_ID_PATTERN, verHi: 1, verLo: 1, objNr: 0 });
+    // the dump in two chunks, with MIDI clock (F8) and active sensing (FE) in between its bytes
+    const noisy = [];
+    pat.forEach((b, i) => { noisy.push(b); if (i % 500 === 250) noisy.push(0xF8); if (i === 1000) noisy.push(0xFE); });
+    const bytes = Uint8Array.from(noisy);
+    onMidiMessage({ data: bytes.subarray(0, 4000) });
+    onMidiMessage({ data: bytes.subarray(4000) });
+    eq(S.pattern.name, 'Workbuffer', 'the dump was accepted');
+    ok(O.isOn(S.pattern.raw, BD, 0), 'with its content intact');
+    // a SysEx cut off by a note-on is dropped, and the next complete one is still read
+    AR.newPattern();
+    onMidiMessage({ data: Uint8Array.from([...pat.subarray(0, 300), 0x90, 60, 100]) });
+    ok(!S.midi.inSysex && S.pattern.name === 'New', 'cut-off dump dropped');
+    onMidiMessage({ data: pat });
+    eq(S.pattern.name, 'Workbuffer');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

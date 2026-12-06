@@ -302,6 +302,27 @@
     AR.newPattern();
   });
 
+  test('step panel: the top of a ± range or a frequency is a value; TRK is the position after it', () => {
+    AR.newPattern();
+    const raw = () => AR.state.pattern.raw;
+    const TUN = 1;                                          // BD HARD TUN: ±32 in half steps
+    const cfg = buildParamDisplayConfig(PLOCK_INFO[TUN], 'SRC', TUN, 0, 'TUN');
+    eq([cfg.displayFn(cfg.pMax - 1), cfg.displayFn(cfg.pMax)], ['+32.00', 'TRK']);
+    const set = buildParamOnChange(cfg, PLOCK_INFO[TUN], BD, 0, TUN);
+    set(cfg.pMax - 1);
+    eq(O.getLock(raw(), BD, 0, TUN), { value: 96, fine: null }, 'the maximum is stored as a lock');
+    set(cfg.pMax);
+    eq(O.getLock(raw(), BD, 0, TUN), null, 'TRK removes the lock');
+    const f = buildParamDisplayConfig(PLOCK_INFO[1], 'SRC', 1, 33, 'OSC1');      // HH LAB oscillator frequency
+    eq([f.displayFn(f.pMax - 1), f.displayFn(f.pMax)], ['16256Hz', 'TRK']);
+    const setF = buildParamOnChange(f, PLOCK_INFO[1], CH, 0, 1);
+    setF(f.pMax - 1);
+    eq(O.getLock(raw(), CH, 0, 1), { value: 127, fine: null });
+    setF(f.pMax);
+    eq(O.getLock(raw(), CH, 0, 1), null);
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

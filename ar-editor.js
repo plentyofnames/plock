@@ -1986,6 +1986,9 @@ var setStatus = AR.setStatus;
 
     // ─── Param section helpers ─────────────────────────────────────────────────
 
+    // Largest value of a frequency parameter: coarse 127, fine 0.
+    const FREQ_PARAM_MAX = 127 * 128;
+
     // Resolve display function, slider range, and type flags for a track param
     function buildParamDisplayConfig(info, secKey, pt, machineType, lbl) {
       let enumArr = info.enum;
@@ -2013,15 +2016,17 @@ var setStatus = AR.setStatus;
       } else if (machInf127) {
         displayFn = displayInf127;
       } else if (isFreqParam) {
-        pMin = 0; pMax = 16257;
-        displayFn = (v) => v >= 16256 ? 'TRK' : v + 'Hz';
+        // 0 … FREQ_PARAM_MAX are values; TRK (no lock) is the position after.
+        pMin = 0; pMax = FREQ_PARAM_MAX + 1;
+        displayFn = (v) => v > FREQ_PARAM_MAX ? 'TRK' : v + 'Hz';
       } else if (isBipolar) {
         if (decimalHR !== null) {
           const hr = decimalHR;
           const sliderHalf = hr * 2;
+          // 0 … 4·hr are the values −hr … +hr in half steps; TRK comes after.
           pMin = 0; pMax = sliderHalf * 2 + 1;
           displayFn = (v) => {
-            if (v >= sliderHalf * 2) return 'TRK';
+            if (v > sliderHalf * 2) return 'TRK';
             const d = (v - sliderHalf) * 0.50;
             return (d >= 0 ? '+' : '') + d.toFixed(2);
           };
@@ -2112,7 +2117,7 @@ var setStatus = AR.setStatus;
       }
       if (isFreqParam) {
         return (v) => {
-          if (v >= 16256) {
+          if (v >= pMax) {
             clearPlockFine(t, pt, s);
             writePlock(t, pt, s, PLOCK_NO_VALUE);
           } else {
@@ -2131,7 +2136,7 @@ var setStatus = AR.setStatus;
         const coarseMin = 64 - hr;
         const coarseMax = 64 + hr;
         return (v) => {
-          if (v >= sliderCenter * 2) {
+          if (v >= pMax) {
             clearPlockFine(t, pt, s);
             writePlock(t, pt, s, PLOCK_NO_VALUE);
           } else {
@@ -2290,22 +2295,22 @@ var setStatus = AR.setStatus;
 
         // Freq params: number input shows/accepts Hz integers
         if (cfg.isFreqParam) {
-          opts.numDisplay = (v) => v >= 16256 ? '' : String(v);
+          opts.numDisplay = (v) => v > FREQ_PARAM_MAX ? '' : String(v);
           opts.numParse = (str) => {
             const f = parseInt(str, 10);
             if (isNaN(f)) return null;
-            return Math.max(0, Math.min(16256, f));
+            return Math.max(0, Math.min(FREQ_PARAM_MAX, f));
           };
           opts.numStep = '1';
           opts.numMin = 0;
-          opts.numMax = 16256;
+          opts.numMax = FREQ_PARAM_MAX;
         }
 
         // Decimal params: number input shows/accepts display-unit decimals
         if (cfg.decimalHR !== null) {
           const hr = cfg.decimalHR;
           const sliderCenter = hr * 2;
-          opts.numDisplay = (v) => v >= sliderCenter * 2 ? '' : ((v - sliderCenter) * 0.50).toFixed(2);
+          opts.numDisplay = (v) => v > sliderCenter * 2 ? '' : ((v - sliderCenter) * 0.50).toFixed(2);
           opts.numParse = (str) => {
             const f = parseFloat(str);
             if (isNaN(f)) return null;

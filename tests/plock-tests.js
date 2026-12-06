@@ -164,6 +164,28 @@
     eq(O.getLock(AR.state.pattern.raw, BD, 0, 0x1F), null); ok(!O.isOn(AR.state.pattern.raw, BD, 0));
   });
 
+  // ── session ──
+  test('session: with a bank slot open, the saved session is still the workbuffer pattern', () => {
+    const B = AR.state.bank;
+    const saved = localStorage.getItem('plock_session');
+    try {
+      AR.newPattern();
+      AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);    // workbuffer edit
+      AR.bank.addFromFile(4, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.afterFileLoad(true);                                      // A05 open
+      eq(AR.state.pattern.name, 'A05');
+      AR.applyOps([{ op: 'trig', track: 'SD', step: 2, on: true }]);
+      AR.saveSession();
+      const data = JSON.parse(localStorage.getItem('plock_session'));
+      const raw = Uint8Array.from(atob(data.raw), c => c.charCodeAt(0));
+      ok(O.isOn(raw, BD, 0) && !O.isOn(raw, 1, 1), 'the workbuffer pattern was saved, not A05');
+      ok(data.name !== 'A05', 'saved under the workbuffer name');
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+      if (saved === null) localStorage.removeItem('plock_session'); else localStorage.setItem('plock_session', saved);
+    }
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

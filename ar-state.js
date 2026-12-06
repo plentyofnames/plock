@@ -141,16 +141,26 @@ AR.isTrackAudible = function(t) {
     return map;
   }
 
+  // The saved session is the workbuffer pattern.  While a stored slot is open
+  // in the editor that is the bank's 'wb' entry, not AR.state.pattern (bank
+  // slots are not persisted: they live on the Rytm or in a .syx file).
   AR.saveSession = function () {
     var P = AR.state.pattern;
     if (!P.raw) return;
+    var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name };
+    var bank = AR.state.bank;
+    if (bank && bank.active !== 'wb') {
+      var wb = bank.entries.get('wb');
+      if (!wb || !wb.raw) return;        // no workbuffer pattern: keep the last saved session
+      src = { raw: wb.raw, kit: wb.kit || null, kitSyx: wb.kitSyx || null, syxMeta: wb.meta, name: wb.name };
+    }
     try {
       var data = {
-        raw:          u8ToB64(P.raw),
-        kit:          P.kit    ? u8ToB64(P.kit)    : null,
-        kitSyx:       P.kitSyx ? u8ToB64(P.kitSyx) : null,
-        syxMeta:      P.syxMeta,
-        name:         P.name,
+        raw:          u8ToB64(src.raw),
+        kit:          src.kit    ? u8ToB64(src.kit)    : null,
+        kitSyx:       src.kitSyx ? u8ToB64(src.kitSyx) : null,
+        syxMeta:      src.syxMeta,
+        name:         src.name,
         soundPool:    serializeMap(P.soundPool),
         soundPoolSyx: serializeMap(P.soundPoolSyx),
       };

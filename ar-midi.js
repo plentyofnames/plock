@@ -267,6 +267,18 @@ function dumpKind(dumpId) {
   }
 }
 
+// Kind of object a complete SysEx message carries ('pattern', 'kit', …), or
+// null when it is not an Analog Rytm dump.
+function rytmDumpKind(syx) {
+  if (syx.length < 20) return null;
+  if (syx[0] !== SYSEX_START)        return null;
+  if (syx[1] !== 0x00)              return null;
+  if (syx[2] !== AR_ELEKTRON_MFR_1) return null;
+  if (syx[3] !== AR_ELEKTRON_MFR_2) return null;
+  if (syx[4] !== AR_PRODUCT_ID)     return null;
+  return dumpKind(syx[6]);
+}
+
 // Decode a dump after checking it arrived intact and, for patterns, kits and
 // sounds, that it has the FW1.70+ layout every offset in this editor assumes.
 // Returns the raw bytes, or null after reporting why the dump was rejected.
@@ -413,16 +425,9 @@ function onSoundPoolComplete() {
 // loaded .syx file rather than the MIDI input.  Returns the kind of object
 // that was accepted ('pattern', 'kit', 'sound', …) or null.
 function handleSysex(syx, fromFile) {
-  if (syx.length < 20) return null;
-  if (syx[0] !== SYSEX_START)        return null;
-  if (syx[1] !== 0x00)              return null;
-  if (syx[2] !== AR_ELEKTRON_MFR_1) return null;
-  if (syx[3] !== AR_ELEKTRON_MFR_2) return null;
-  if (syx[4] !== AR_PRODUCT_ID)     return null;
-
-  const dumpId = syx[6];
-  const kind   = dumpKind(dumpId);
+  const kind = rytmDumpKind(syx);
   if (!kind) return null;
+  const dumpId = syx[6];
 
   // ── Reply to a queued request (bank pattern / kit): goes to the caller,
   //    not into the editor.
@@ -539,27 +544,68 @@ let fileKit = null;   // kit dump of the .syx file being read (see handleSysex)
 
 // Load every SysEx message of a .syx file: a workbuffer pattern, kit and
 // sounds go into the editor, stored (bank) patterns into the bank browser.
+// A file without usable Analog Rytm data changes nothing.
 function loadSyxBytes(bytes) {
+  // Split the file into SysEx messages and see what each one is, before
+  // anything in the editor is touched.
+  const frames = [];
   let i = 0;
-  let count = 0;
-  const got = new Set();   // kinds accepted from this file
-  fileKit = null;
   while (i < bytes.length) {
     if (bytes[i] === SYSEX_START) {
       let j = i + 1;
       while (j < bytes.length && bytes[j] !== SYSEX_END) j++;
-      if (j < bytes.length) {
-        const kind = handleSysex(bytes.subarray(i, j + 1), /*fromFile=*/true);
-        if (kind) got.add(kind);
-        count++;
-        i = j + 1;
-      } else break;
+      if (j >= bytes.length) break;
+      const syx = bytes.subarray(i, j + 1);
+      frames.push({ syx, kind: rytmDumpKind(syx) });
+      i = j + 1;
     } else {
       i++;
     }
   }
-  if (count === 0) {
+  if (frames.length === 0) {
     setStatus('No valid sysex messages found in file', 'err');
+    return;
+  }
+  const kinds = new Set(frames.map(f => f.kind).filter(Boolean));
+  if (kinds.size === 0) {
+    setStatus('No Analog Rytm data in this file (' + frames.length + ' SysEx message' +
+              (frames.length > 1 ? 's' : '') + ' from another device)', 'err');
+    return;
+  }
+
+  // A file with patterns or sounds brings its own sound pool (or borrows the
+  // Rytm's, below), so the current one goes; a kit, settings or global file
+  // leaves it alone.  The old pool is put back if the file turns out to hold
+  // nothing usable.
+  const P = S.pattern, R = S.requests;
+  const oldPool = (kinds.has('pattern') || kinds.has('sound')) ? {
+    pool: new Map(P.soundPool), syx: new Map(P.soundPoolSyx),
+    pending: new Set(R.pendingSounds), savePending: R.savePending,
+  } : null;
+  if (oldPool) {
+    P.soundPool.clear();
+    P.soundPoolSyx.clear();
+    R.pendingSounds.clear();
+    R.savePending = false;
+  }
+
+  const got = new Set();   // kinds accepted from this file
+  fileKit = null;
+  for (const f of frames) {
+    if (!f.kind) continue;
+    const kind = handleSysex(f.syx, /*fromFile=*/true);
+    if (kind) got.add(kind);
+  }
+  if (got.size === 0) {
+    // Every dump was rejected; the log has the reason for each.
+    if (oldPool) {
+      oldPool.pool.forEach((v, k) => P.soundPool.set(k, v));
+      oldPool.syx.forEach((v, k) => P.soundPoolSyx.set(k, v));
+      oldPool.pending.forEach((k) => R.pendingSounds.add(k));
+      R.savePending = oldPool.savePending;
+    }
+    fileKit = null;
+    setStatus('Nothing was loaded: the file\'s Analog Rytm data was rejected (see the log)', 'err');
     return;
   }
   if (fileKit) {
@@ -685,10 +731,6 @@ AR.midiInit = function() {
   U.syxFileIn.addEventListener('change', () => {
     const file = U.syxFileIn.files[0];
     if (!file) return;
-    S.pattern.soundPool.clear();
-    S.pattern.soundPoolSyx.clear();
-    S.requests.pendingSounds.clear();
-    S.requests.savePending = false;
     const reader = new FileReader();
     reader.onload = () => loadSyxBytes(new Uint8Array(reader.result));
     reader.readAsArrayBuffer(file);

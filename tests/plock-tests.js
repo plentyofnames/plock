@@ -236,6 +236,31 @@
     }
   });
 
+  test('file: a file without usable Rytm data says so and leaves the sound pool alone', () => {
+    const S = AR.state;
+    AR.newPattern();
+    const sound = new Uint8Array(AR_SOUND_V5_SZ);
+    S.pattern.soundPool.set(3, sound);
+    // SysEx from another device
+    AR.loadSyxBytes(Uint8Array.from([0xF0, 0x7E, 0x00, 0x06, 0x01, 0xF7]));
+    ok(/No Analog Rytm data/.test(AR.log[AR.log.length - 1].msg), 'reported: ' + AR.log[AR.log.length - 1].msg);
+    ok(S.pattern.soundPool.get(3) === sound, 'pool kept');
+    // A Rytm pattern dump that fails its checks (cut short)
+    const pat = buildSysexMessage(fresh(), { devId: 0, dumpId: AR_SYSEX_DUMPX_ID_PATTERN, verHi: 1, verLo: 1, objNr: 0 });
+    const cut = new Uint8Array(200);
+    cut.set(pat.subarray(0, 199)); cut[199] = 0xF7;
+    const name = S.pattern.name, raw = S.pattern.raw;
+    AR.loadSyxBytes(cut);
+    ok(/Nothing was loaded/.test(AR.log[AR.log.length - 1].msg), 'reported: ' + AR.log[AR.log.length - 1].msg);
+    ok(S.pattern.soundPool.get(3) === sound, 'pool put back after a rejected pattern');
+    ok(S.pattern.raw === raw && S.pattern.name === name, 'open pattern untouched');
+    // A good pattern file does replace the pool
+    AR.loadSyxBytes(pat);
+    eq(S.pattern.name, 'Workbuffer');
+    eq(S.pattern.soundPool.size, 0, 'pool emptied for the file\'s pattern');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

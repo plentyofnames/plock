@@ -45,6 +45,11 @@ AR.state = {
 
 // ─── State mutation helpers ──────────────────────────────────────────────────
 AR.loadPattern = function(raw, meta, name) {
+  // An edit made in the last half second is not saved yet: save it now, while
+  // the pattern it belongs to is still open.  Left pending, that save would
+  // run after the replacement and store the new pattern in its place (New
+  // would then "restore" a blank pattern).
+  if (AR.flushSessionSave) AR.flushSessionSave();
   // An open bank slot keeps its edits in the bank working set; the pattern
   // loaded here becomes the workbuffer entry.
   if (AR.bank) AR.bank.beforeExternalLoad();
@@ -148,6 +153,7 @@ AR.isTrackAudible = function(t) {
   // in the editor that is the bank's 'wb' entry, not AR.state.pattern (bank
   // slots are not persisted: they live on the Rytm or in a .syx file).
   AR.saveSession = function () {
+    if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }   // this save covers it
     var P = AR.state.pattern;
     if (!P.raw) return;
     var src = { raw: P.raw, kit: P.kit, kitSyx: P.kitSyx, syxMeta: P.syxMeta, name: P.name };
@@ -176,6 +182,10 @@ AR.isTrackAudible = function(t) {
   AR.saveSessionDebounced = function () {
     if (_saveTimer) clearTimeout(_saveTimer);
     _saveTimer = setTimeout(function () { _saveTimer = null; AR.saveSession(); }, 500);
+  };
+  // Run a pending debounced save now (see AR.loadPattern).
+  AR.flushSessionSave = function () {
+    if (_saveTimer) AR.saveSession();
   };
 
   AR.hasSavedSession = function () {

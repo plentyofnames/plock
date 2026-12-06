@@ -198,6 +198,19 @@
     }
   });
 
+  testAsync('session: New right after an edit keeps the edited pattern as the Restore copy', async () => {
+    AR.newPattern();
+    AR.saveSession();                                                  // the session before the edit
+    AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);     // edit → save pending for 500 ms
+    AR.newPattern();                                                   // New, before that save ran
+    await new Promise(r => setTimeout(r, 650));
+    const data = JSON.parse(localStorage.getItem(AR.sessionKey));
+    const raw = Uint8Array.from(atob(data.raw), c => c.charCodeAt(0));
+    ok(O.isOn(raw, BD, 0), 'the saved session has the edit, not the blank pattern');
+    ok(AR.loadSession() && O.isOn(AR.state.pattern.raw, BD, 0), 'Restore brings the edited pattern back');
+    AR.newPattern();
+  });
+
   // ── .syx files ──
   test('file: a kit saved next to a stored pattern goes to that slot, not to the workbuffer', () => {
     const S = AR.state, B = S.bank;

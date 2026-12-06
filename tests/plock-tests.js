@@ -173,9 +173,10 @@
   function FakeRytm(blank, kit) {
     const patterns = new Map(), sent = [];
     for (let i = 0; i < 128; i++) patterns.set(i, blank.slice());
-    const reply = (syx) => setTimeout(() => handleSysex(syx, false), 2);
+    const reply = (syx) => setTimeout(() => handleSysex(syx, false), fake.replyDelay);
     const fake = {
       patterns, sent,
+      replyDelay: 2,         // ms until a request is answered
       dropWrites: false,     // true: pattern dumps are ignored, so the read-back differs
       output: {
         send(msg) {
@@ -318,6 +319,22 @@
     fake.dropWrites = true;
     await AR.bank.writeToTestBank();
     eq(B.staged.size, 0, 'an unverified test write is not staged');
+  }));
+
+  testAsync('midi: the second reply to a re-sent request is dropped, not loaded over the open pattern', () => withFakeRytm(async (fake) => {
+    const S = AR.state;
+    const openRaw = S.pattern.raw, openName = S.pattern.name;
+    O.apply(fake.patterns.get(5), [{ op: 'trig', track: 'BD', step: 1, on: true }]);
+    fake.replyDelay = 150;                                   // slower than the timeout below → re-sent once at 100 ms
+    const got = await AR.midiRequest('pattern', 5, { timeout: 100 });
+    ok(O.isOn(got.raw, 0, 0), 'the first reply answered the request');
+    // the second reply is still on its way: the next request for A06 must not take it for its answer
+    fake.replyDelay = 2;
+    O.apply(fake.patterns.get(5), [{ op: 'trig', track: 'SD', step: 1, on: true }]);
+    const again = await AR.midiRequest('pattern', 5);
+    ok(O.isOn(again.raw, 1, 0), 'the next request got a fresh answer, not the stray');
+    ok(S.pattern.raw === openRaw && S.pattern.name === openName, 'open pattern untouched');
+    eq(S.bank.active, 'wb');
   }));
 
   if (window.Plock) test('adapter: Plock.apply on several slots is one joint undo step; unloaded slots are reported', () => {

@@ -288,12 +288,39 @@ function decodeDump(kind, syx) {
 // Bank patterns and stored kits are fetched one request at a time; the reply
 // is matched by dump ID and object number and handed back to the caller (it
 // never replaces the open pattern).  A request is re-sent once on timeout.
+//
+// A request that was re-sent, or that gave up, can still be answered later.
+// Such a stray reply must not be taken for an unsolicited dump (that would
+// load it over the open pattern), nor for the answer to a later request for
+// the same object.  So strays are counted per object and swallowed as they
+// arrive, and a new request for that object waits until they are in or have
+// expired.
 const REQ_IDS = {
   pattern: { req: AR_SYSEX_REQUEST_ID_PATTERN, dump: AR_SYSEX_DUMP_ID_PATTERN },
   kit:     { req: AR_SYSEX_REQUEST_ID_KIT,     dump: AR_SYSEX_DUMP_ID_KIT },
 };
+// Reply timeouts: a pattern dump is about 15 kB — instant over USB, roughly
+// 5 s over a DIN cable — so it gets longer than a 3 kB kit.
+const REQ_TIMEOUT_MS = { pattern: 6000, kit: 3000 };
+const STRAY_MS = 10000;      // how long a stray reply is still expected
 const reqQueue = [];
 let reqInflight = null;
+const strays = new Map();    // 'pattern:5' → { n, until }
+let pumpTimer = null;
+
+const reqKey = (kind, nr) => kind + ':' + nr;
+function strayFor(key) {
+  const st = strays.get(key);
+  if (!st) return null;
+  if (Date.now() >= st.until) { strays.delete(key); return null; }
+  return st;
+}
+function takeStray(key) {
+  const st = strayFor(key);
+  if (!st) return false;
+  if (--st.n <= 0) strays.delete(key);
+  return true;
+}
 
 function storedRequestMsg(reqId, nr) {
   return new Uint8Array([
@@ -306,6 +333,13 @@ function pumpQueue() {
   if (reqInflight || !reqQueue.length) return;
   if (!S.midi.output) {
     for (const r of reqQueue.splice(0)) r.reject(new Error('not connected to a Rytm'));
+    return;
+  }
+  // Strays for the same object still on their way: let them arrive first.
+  const st = strayFor(reqKey(reqQueue[0].kind, reqQueue[0].nr));
+  if (st) {
+    clearTimeout(pumpTimer);
+    pumpTimer = setTimeout(pumpQueue, Math.max(0, st.until - Date.now()) + 5);
     return;
   }
   reqInflight = reqQueue.shift();
@@ -321,6 +355,7 @@ function sendInflight() {
     finishInflight(new Error('MIDI send failed: ' + e.message));
     return;
   }
+  r.sent++;
   r.timer = setTimeout(() => {
     if (reqInflight !== r) return;
     if (r.tries < 2) sendInflight();
@@ -333,6 +368,12 @@ function finishInflight(err, value) {
   if (!r) return;
   reqInflight = null;
   clearTimeout(r.timer);
+  // Every send that has not been answered yet may still be: expect strays.
+  const left = r.sent - (r.got ? 1 : 0);
+  if (left > 0) {
+    const key = reqKey(r.kind, r.nr), st = strayFor(key);
+    strays.set(key, { n: (st ? st.n : 0) + left, until: Date.now() + STRAY_MS });
+  }
   if (err) r.reject(err); else r.resolve(value);
   pumpQueue();
 }
@@ -342,7 +383,8 @@ function finishInflight(err, value) {
 // timeout, or when the dump fails validation.
 AR.midiRequest = function (kind, nr, opts) {
   return new Promise((resolve, reject) => {
-    reqQueue.push({ kind, nr, resolve, reject, tries: 0, timeout: (opts && opts.timeout) || 3000 });
+    reqQueue.push({ kind, nr, resolve, reject, tries: 0, sent: 0, got: false,
+                    timeout: (opts && opts.timeout) || REQ_TIMEOUT_MS[kind] });
     pumpQueue();
   });
 };
@@ -384,12 +426,18 @@ function handleSysex(syx, fromFile) {
 
   // ── Reply to a queued request (bank pattern / kit): goes to the caller,
   //    not into the editor.
-  if (!fromFile && reqInflight && dumpId === REQ_IDS[reqInflight.kind].dump && syx[9] === reqInflight.nr) {
+  const storedKey = !fromFile && REQ_IDS[kind] && dumpId === REQ_IDS[kind].dump ? reqKey(kind, syx[9]) : null;
+  if (storedKey && reqInflight && storedKey === reqKey(reqInflight.kind, reqInflight.nr)) {
+    reqInflight.got = true;
     const raw = decodeDump(kind, syx);
     if (raw) finishInflight(null, { raw, syx: syx.slice() });
     else finishInflight(new Error(kind + ' ' + reqInflight.nr + ' was rejected (see log)'));
     return kind;
   }
+
+  // ── A second or late reply to a request that has already finished: drop
+  //    it (see the request queue above), then let a waiting request go.
+  if (storedKey && takeStray(storedKey)) { pumpQueue(); return null; }
 
   // ── Stored (bank) pattern from a .syx file: into the bank working set,
   //    so a file with a whole bank fills the bank browser.

@@ -193,13 +193,18 @@ async def plock_select(slots: list[str], link: bool | None = None) -> dict:
 
 @mcp.tool()
 async def plock_undo() -> dict:
-    """Undo the last edit on the open pattern (a multi-slot plock_apply is undone on all its slots)."""
+    """Undo the latest plock_apply on every slot it changed, whether or not one of them is open.
+
+    If that apply is no longer the latest edit on all its slots (the user edited since), or there
+    is none, this undoes the last edit on the open pattern instead. Check `slots` in the result:
+    it lists the slots that were actually stepped.
+    """
     return await bridge.call("undo")
 
 
 @mcp.tool()
 async def plock_redo() -> dict:
-    """Redo the last undone edit on the open pattern."""
+    """Redo what plock_undo undid (same rules; `slots` in the result lists the slots stepped)."""
     return await bridge.call("redo")
 
 

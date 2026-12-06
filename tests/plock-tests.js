@@ -425,6 +425,30 @@
     }
   });
 
+  if (window.Plock) test('adapter: undo reverts an apply that did not touch the open slot', () => {
+    const B = AR.state.bank;
+    try {
+      for (const k of [0, 1, 2]) AR.bank.addFromFile(k, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.afterFileLoad(true);                                     // A01 open
+      AR.applyOps([{ op: 'trig', track: 'BD', step: 1, on: true }]);   // the user's own edit on A01
+      Plock.apply({ slots: ['A02', 'A03'], ops: [{ op: 'trig', track: 'OH', step: 3, on: true }] });
+      const u = Plock.undo();
+      eq([u.undone, u.slots], [true, ['A02', 'A03']]);
+      ok(!O.isOn(AR.bank.view(1).raw, 9, 2) && !O.isOn(AR.bank.view(2).raw, 9, 2), 'A02 and A03 reverted');
+      ok(O.isOn(AR.state.pattern.raw, BD, 0), 'the edit on the open A01 is untouched');
+      const r = Plock.redo();
+      eq([r.redone, r.slots], [true, ['A02', 'A03']]);
+      ok(O.isOn(AR.bank.view(1).raw, 9, 2) && O.isOn(AR.bank.view(2).raw, 9, 2), 'redo brings it back');
+      // nothing of ours left to undo after this: it falls back to the open pattern
+      Plock.undo();
+      const f = Plock.undo();
+      eq([f.undone, f.slots], [true, ['A01']]);
+      ok(!O.isOn(AR.state.pattern.raw, BD, 0), 'then the open pattern\'s own edit');
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+    }
+  });
+
   Promise.all(groups).then(() => {
     AR.newPattern();
     const failed = results.filter(r => !r.ok);

@@ -59,6 +59,39 @@
   }
 
   let applySeq = 0;
+  // Applies made through this API, newest last.  undo() / redo() step one on
+  // every slot it changed — also when the open pattern was not among them,
+  // where the open pattern's own history has nothing that leads to it.
+  const applied = [], undone = [];
+  const KEEP = 50;
+  function historyOf(k) {
+    if (k === B().active) return S.pattern.history;
+    const e = B().entries.get(k);
+    return e ? e.history : null;
+  }
+  // Slots on which this apply is the next step in direction dir.
+  function holders(rec, dir) {
+    return rec.keys.filter(k => { const h = historyOf(k); return !!h && AR.history.peekLink(h, dir) === rec.link; });
+  }
+  function stepApply(dir) {
+    const from = dir === 'undo' ? applied : undone, to = dir === 'undo' ? undone : applied;
+    // Forget applies no slot holds any more (stepped by hand, or buried under later edits).
+    while (from.length && !holders(from[from.length - 1], dir).length) from.pop();
+    const rec = from[from.length - 1];
+    if (rec && holders(rec, dir).length === rec.keys.length) {
+      from.pop(); to.push(rec);
+      if (rec.keys.includes(B().active)) AR.history[dir]();        // takes the other slots along
+      else {
+        AR.history.onLinkedStep(rec.link, dir);
+        AR.setStatus((dir === 'undo' ? 'Undo' : 'Redo') + ' → ' + rec.keys.map(slotLabel).join(' '));
+      }
+      return { done: true, slots: rec.keys.map(slotLabel) };
+    }
+    // The latest apply is not the latest edit on all its slots (or there is
+    // none): step the open pattern, as the Undo / Redo buttons do.
+    const done = AR.history[dir]();
+    return { done, slots: done ? [slotLabel(B().active)] : [] };
+  }
 
   const Plock = {
     help() {
@@ -68,7 +101,7 @@
         ops: AR.ops.OPS_HELP,
         notes: [
           'apply() is a transaction per slot: if any op fails, that slot is left unchanged (atomic:false keeps the ops that worked).',
-          'Every apply is one undo step; when it touched several slots, undo on the open slot undoes all of them.',
+          'Every apply is one undo step. undo() reverts the latest apply on every slot it changed, open or not; if something else was edited since, it steps the open pattern instead — the result lists the slots it stepped.',
           'Moving a trig carries its condition, micro-timing, note/velocity/length, retrig, sound lock and locks; the swing mask stays per step.',
           'Lock values are raw 0–127 as stored; describe() shows what is set. SRC params are SRC.P1–P8 (describe lists the machine names).',
         ],
@@ -116,15 +149,15 @@
     apply(params) {
       const ops = params && params.ops;
       if (!Array.isArray(ops) || !ops.length) throw new Error('ops must be a non-empty array — see help()');
-      const keys = slotKeys(params.slots);
+      const keys = [...new Set(slotKeys(params.slots))];
       const dryRun = !!params.dryRun;
       const atomic = params.atomic !== false;
       const link = 'C' + (++applySeq);
       const bank = B();
       const savedLinked = bank.linked, savedProvider = AR.history.linkProvider;
       bank.linked = false;                                   // explicit slots only, no linked replay
-      AR.history.linkProvider = () => (keys.length > 1 ? link : null);
-      const out = [];
+      AR.history.linkProvider = () => link;                  // one id per apply: joint undo, see stepApply
+      const out = [], changedKeys = [];
       try {
         for (const k of keys) {
           const label = slotLabel(k);
@@ -138,10 +171,11 @@
             res = AR.ops.apply(e.raw, ops, { dryRun, atomic, kit: kitFor(k) });
             if (res.changed && !dryRun) {
               if (!e.history) e.history = AR.history.create(prev, {});
-              AR.history.commitDoc(e.history, e.raw, {}, keys.length > 1 ? link : null);
+              AR.history.commitDoc(e.history, e.raw, {}, link);
               e.dirty = true;
             }
           }
+          if (res.changed && !dryRun) changedKeys.push(k);
           out.push({ slot: label, ok: res.ok, changed: res.changed && !dryRun, wouldChange: dryRun ? res.changed : undefined,
                      results: res.results.filter(r => r.status !== 'ok' || r.message) });
         }
@@ -150,14 +184,23 @@
         AR.history.linkProvider = savedProvider;
         AR.bank.render();
       }
+      if (changedKeys.length) {
+        applied.push({ link, keys: changedKeys });
+        if (applied.length > KEEP) applied.shift();
+        undone.length = 0;
+      }
       const changed = out.filter(o => o.changed).map(o => o.slot);
       AR.setStatus('Claude ' + (dryRun ? 'checked' : 'applied') + ' ' + ops.length + ' op' + (ops.length > 1 ? 's' : '') +
         (dryRun ? '' : changed.length ? ' → ' + changed.join(' ') : ' (no change)'), out.every(o => o.ok) ? 'ok' : 'err');
       return out;
     },
 
-    undo() { return { undone: AR.history.undo(), open: slotLabel(B().active) }; },
-    redo() { return { redone: AR.history.redo(), open: slotLabel(B().active) }; },
+    // Undo / redo the latest apply() on every slot it changed, open or not.
+    // If that apply is not the latest edit on all its slots, or there is none,
+    // this steps the open pattern like the Undo / Redo buttons.  `slots`
+    // lists what was stepped.
+    undo() { const r = stepApply('undo'); return { undone: r.done, slots: r.slots, open: slotLabel(B().active) }; },
+    redo() { const r = stepApply('redo'); return { redone: r.done, slots: r.slots, open: slotLabel(B().active) }; },
 
     // Select slots in the bank browser (e.g. so the user can press Write).
     select(params) {

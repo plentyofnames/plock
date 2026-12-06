@@ -37,7 +37,9 @@ buttons. Never say the Rytm was changed.
 - Slots `A01`–`H16`, `WB` = workbuffer. Tracks `BD SD RS CP BT LT MT HT CH OH CY CB FX`
   or 1–13. **Steps are 1-based (1–64).**
 - Each slot is a transaction: one failing op leaves that slot unchanged unless
-  `atomic: false`. A multi-slot apply is one joint undo step (`plock_undo`).
+  `atomic: false`. An apply is one joint undo step: `plock_undo` reverts it on every
+  slot it changed, open or not — check `slots` in the result, because if the
+  user edited since it undoes the open pattern's last edit instead.
 - `move` carries everything on the step (flags, condition, micro-timing,
   note/velocity/length, retrig, sound lock, locks). The **swing** bit stays with
   the step position (it's the pattern's swing mask). A move onto a step that

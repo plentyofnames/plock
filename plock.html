@@ -69,7 +69,7 @@
     <kbd style="color:#888">&#8984;+click</kbd> any step to inspect parameter locks.
     <kbd style="color:#888">&#8997;+click</kbd> to toggle lock trig.<br>
     <kbd style="color:#888">&#8679;+click</kbd> to toggle mute.
-    <kbd style="color:#888">Click track name</kbd> to edit track defaults (note, velocity, length, speed, probability).
+    <kbd style="color:#888">Click track name</kbd> to edit track defaults (note, velocity, note length, trig flags) and groove; in advanced scale mode also the track's length and speed.
     <details style="margin-top:10px">
       <summary style="cursor:pointer; color:#888">Step panel &amp; parameter editing</summary>
       <div style="margin-top:6px; padding-left:10px; border-left:2px solid #2a2a2a">
@@ -93,11 +93,15 @@
         </div>
         <div style="margin-top:4px"><b style="color:#aaa">Trig flags:</b>
           Toggle accent, mute, swing, slide, and retrig flags directly in the step panel.
-          Retrig parameters (count, rate, length, velocity curve) appear when retrig is enabled.
+          The RETRIG section (rate, length, velocity offset) is always shown; its values take effect
+          once the step's RTG flag is on.
         </div>
         <div style="margin-top:4px"><b style="color:#aaa">Track defaults:</b>
-          Click a <b>track name</b> (BD, SD, &hellip;) to edit the default note, velocity, note length,
-          track speed, and trig probability that apply to all steps without per-step overrides.
+          Click a <b>track name</b> (BD, SD, &hellip;) to edit the default note, velocity, note length
+          and trig flags (SYN, SMP, ENV, LFO) that apply to all steps without per-step overrides, and the
+          track&rsquo;s groove. In advanced scale mode the panel also sets the track&rsquo;s length and speed.
+          The track&rsquo;s trig probability is shown as PROB in the step panel, where a step can be given a
+          trig condition instead; the probability itself cannot be edited here.
         </div>
       </div>
     </details>
@@ -139,7 +143,7 @@
   <div id="log-panel" class="log-panel" hidden></div>
 
   <script src="ar-state.js?v=43"></script>
-  <script src="ar-constants.js?v=37"></script>
+  <script src="ar-constants.js?v=38"></script>
   <script src="ar-sysex.js?v=38"></script>
   <script src="ar-groove.js?v=6"></script>
   <script src="ar-history.js?v=2"></script>

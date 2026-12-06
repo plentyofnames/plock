@@ -238,8 +238,8 @@
     const NUM_PLOCK_SEQS             = 72;
 
     // Pattern-level metadata
-    const MASTER_LENGTH_OFFSET       = 0x3321;  // u16 LE, master length (0=INF, 1-128)
-    const MASTER_CHG_OFFSET          = 0x3323;  // u16 LE, master change length (1-128)
+    const MASTER_LENGTH_OFFSET       = 0x3321;  // u16 BE, master length (0=1024, 1=INF, 2-1023)
+    const MASTER_CHG_OFFSET          = 0x3323;  // u16 BE, master change length (0=1024, 1=OFF, 2-1023)
     const KIT_NUMBER_OFFSET          = 0x3325;
     const SWING_AMOUNT_OFFSET        = 0x3326;
     const SCALE_MODE_OFFSET          = 0x3327;  // 0=normal, 1=advanced

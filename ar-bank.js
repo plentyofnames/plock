@@ -5,7 +5,8 @@
 //
 //   The open pattern lives in AR.state.pattern as before; every other one is an
 //   entry in S.bank.entries: { key, raw, meta, name, history, synced, kitNr,
-//   kit/kitSyx (wb only), error }.  `synced` = the bytes last read from or
+//   kit/kitSyx (the workbuffer's kit, or a kit that came with a slot in a
+//   .syx file), error }.  `synced` = the bytes last read from or
 //   written to the Rytm, so "edited" means raw ≠ synced, whatever happened in
 //   between (undoing back to the original makes a slot clean again).
 //
@@ -59,6 +60,24 @@
     return !AR.history.sameBytes(e.raw, e.synced);
   }
 
+  // The kit an entry's machine names and defaults come from, as { raw, syx },
+  // or null when it isn't known here: its own kit (the workbuffer's, or one
+  // that came with a slot in a .syx file), else the stored kit the slot
+  // points at, once that has been fetched.
+  function entryKit(key, e) {
+    if (!e) return null;
+    if (e.kit) return { raw: e.kit, syx: e.kitSyx };
+    if (!isSlot(key)) return null;
+    return e.kitNr !== null && e.kitNr !== undefined && B.kits.has(e.kitNr) ? B.kits.get(e.kitNr) : null;
+  }
+  // Same for any loaded pattern, open or not.  For an open slot this is the
+  // slot's own kit or null — never the kit the editor still shows from the
+  // pattern that was open before (see activate).
+  function kitFor(key) {
+    if (key === 'wb' && B.active === 'wb') return S.pattern.kit ? { raw: S.pattern.kit, syx: S.pattern.kitSyx } : null;
+    return entryKit(key, B.entries.get(key));
+  }
+
   // Move the open pattern's live data into its entry.
   function stashActive() {
     const P = S.pattern;
@@ -85,19 +104,16 @@
     P.history = target.history;
     S.ui.groove = {};
     B.active = key;
-    if (key === 'wb') {
-      if (target.kit) AR.loadKit(target.kit, target.kitSyx);
-    } else {
-      const k = target.kitNr !== null && target.kitNr !== undefined ? B.kits.get(target.kitNr) : null;
-      if (k) AR.loadKit(k.raw, k.syx);
-    }
+    // A slot whose kit isn't known keeps showing the previous one (noted below).
+    const k = entryKit(key, target);
+    if (k) AR.loadKit(k.raw, k.syx);
     AR.rerender();
     AR.history.updateButtons();
     if (AR.ui.btnSaveSyx) AR.ui.btnSaveSyx.disabled = false;
     if (typeof updateSendBtn === 'function') updateSendBtn();
     if (audio) AR.audio.start();
     render();
-    const kitNote = isSlot(key) && target.kitNr !== null && target.kitNr !== undefined && !B.kits.has(target.kitNr)
+    const kitNote = isSlot(key) && !k && target.kitNr !== null && target.kitNr !== undefined
       ? ' (kit ' + (target.kitNr + 1) + ' not fetched — machine names may be off)' : '';
     setStatus('Opened ' + target.name + kitNote, 'ok');
   }
@@ -121,6 +137,7 @@
       const e = B.entries.get(slot) || newSlotEntry(slot, raw, meta, true);
       e.synced = raw.slice(); e.error = null;
       e.kitNr = raw[KIT_NUMBER_OFFSET] === 0xFF ? null : raw[KIT_NUMBER_OFFSET];
+      e.kit = e.kitSyx = null;                      // read from the Rytm: its stored kit applies
       B.entries.set(slot, e);
       AR.history.reset();
       AR.rerender();
@@ -176,7 +193,7 @@
     const need = new Set();
     for (const slot of slots) {
       const e = view(slot);
-      if (e && e.kitNr !== null && e.kitNr !== undefined && !B.kits.has(e.kitNr)) need.add(e.kitNr);
+      if (e && !e.kit && e.kitNr !== null && e.kitNr !== undefined && !B.kits.has(e.kitNr)) need.add(e.kitNr);
     }
     for (const nr of need) {
       setStatus('Fetching kit ' + (nr + 1) + '…');
@@ -184,7 +201,7 @@
         const { raw, syx } = await AR.midiRequest('kit', nr);
         B.kits.set(nr, { raw, syx });
         const a = view(B.active);
-        if (isSlot(B.active) && a && a.kitNr === nr) { AR.loadKit(raw, syx); AR.rerender(); }
+        if (isSlot(B.active) && a && !a.kit && a.kitNr === nr) { AR.loadKit(raw, syx); AR.rerender(); }
       } catch (err) {
         AR.setStatus('warn: kit ' + (nr + 1) + ' not fetched: ' + err.message);
       }
@@ -224,8 +241,8 @@
       const prev = e.raw.slice();
       let notes = [], errors = [];
       if (pending) {
-        const kit = e.kitNr !== null && e.kitNr !== undefined && B.kits.has(e.kitNr) ? B.kits.get(e.kitNr).raw : null;
-        const res = AR.ops.apply(e.raw, pending, { atomic: false, kit });
+        const fk = entryKit(k, e);
+        const res = AR.ops.apply(e.raw, pending, { atomic: false, kit: fk ? fk.raw : null });
         for (const r of res.results) {
           if (r.status === 'error') errors.push(r.message);
           else if (r.message) notes.push(r.message);
@@ -280,6 +297,23 @@
     }
     B.entries.set(slot, e);
     fileLoaded.push(slot);
+  }
+  // A kit found in a .syx file next to stored patterns belongs to those
+  // slots, not to the pattern that happens to be open: a stored-kit dump goes
+  // to the slots that point at its number (to all of them if none does), a
+  // workbuffer-kit dump to all.  Call before afterFileLoad; returns false when
+  // the file brought no stored patterns.
+  function kitFromFile(raw, syx) {
+    if (!fileLoaded.length) return false;
+    const nr = syx[6] === AR_SYSEX_DUMP_ID_KIT ? syx[9] : null;
+    let slots = nr === null ? [] : fileLoaded.filter(k => B.entries.get(k).kitNr === nr);
+    if (!slots.length) slots = fileLoaded.slice();
+    for (const k of slots) {
+      const e = B.entries.get(k);
+      e.kit = raw; e.kitSyx = syx;
+      if (k === B.active && S.pattern.raw) AR.loadKit(raw, syx);
+    }
+    return true;
   }
   function afterFileLoad(openFirst) {
     const slots = fileLoaded.splice(0).sort((a, b) => a - b);
@@ -738,8 +772,8 @@
 
   AR.bank = {
     state: B, view, has, edited, activate, openSlot, fetchSlots, fetchKitsFor, stashActive,
-    storeFetched, newSlotEntry, followers, compactNames, slotName,
-    beforeExternalLoad, addFromFile, afterFileLoad, render, build,
+    storeFetched, newSlotEntry, followers, compactNames, slotName, kitFor,
+    beforeExternalLoad, addFromFile, kitFromFile, afterFileLoad, render, build,
     writeJobs, writeInPlace, writeToTestBank, copyTestBack, buildWriteRow, renderWriteRow,
   };
 

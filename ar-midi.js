@@ -473,6 +473,9 @@ function handleSysex(syx, fromFile) {
 
   // ── Kit dump ──────────────────────────────────────────────────────────
   if (kind === 'kit') {
+    // A file's kit is placed once the whole file is read (loadSyxBytes): next
+    // to stored patterns it belongs to those slots, not to the open pattern.
+    if (fromFile) { fileKit = { raw, syx: syx.slice() }; return kind; }
     AR.loadKit(raw, syx.slice());
     // Re-render grid to show machine names, and update open panels
     if (S.pattern.raw) {
@@ -531,6 +534,60 @@ function handleSysex(syx, fromFile) {
 }
 
 // ─── Load / Save .syx ──────────────────────────────────────────────────
+
+let fileKit = null;   // kit dump of the .syx file being read (see handleSysex)
+
+// Load every SysEx message of a .syx file: a workbuffer pattern, kit and
+// sounds go into the editor, stored (bank) patterns into the bank browser.
+function loadSyxBytes(bytes) {
+  let i = 0;
+  let count = 0;
+  const got = new Set();   // kinds accepted from this file
+  fileKit = null;
+  while (i < bytes.length) {
+    if (bytes[i] === SYSEX_START) {
+      let j = i + 1;
+      while (j < bytes.length && bytes[j] !== SYSEX_END) j++;
+      if (j < bytes.length) {
+        const kind = handleSysex(bytes.subarray(i, j + 1), /*fromFile=*/true);
+        if (kind) got.add(kind);
+        count++;
+        i = j + 1;
+      } else break;
+    } else {
+      i++;
+    }
+  }
+  if (count === 0) {
+    setStatus('No valid sysex messages found in file', 'err');
+    return;
+  }
+  if (fileKit) {
+    // With stored patterns and no workbuffer pattern in the file, the kit is
+    // theirs; otherwise it is the open pattern's, as before.
+    const fk = fileKit;
+    fileKit = null;
+    const toSlots = got.has('bankPattern') && !got.has('pattern') && AR.bank && AR.bank.kitFromFile(fk.raw, fk.syx);
+    if (!toSlots) {
+      AR.loadKit(fk.raw, fk.syx);
+      if (S.pattern.raw) renderGrid(S.pattern.raw, S.ui.stepPage);
+    }
+  }
+  if (got.has('sound') && S.pattern.raw) {
+    // One refresh for all the file's sounds (sound-lock machine names)
+    renderGrid(S.pattern.raw, S.ui.stepPage);
+  }
+  // A pattern-only file borrows the connected Rytm's sound pool so sound
+  // locks still resolve.  A bundle with its own sounds is kept as-is.
+  // Stored patterns from the file went into the bank browser; open the
+  // first one unless the file also had a workbuffer pattern.
+  if (got.has('bankPattern') && AR.bank) AR.bank.afterFileLoad(!got.has('pattern'));
+  if ((got.has('pattern') || got.has('bankPattern')) && !got.has('sound') && S.midi.output) {
+    requestAllSoundPool();
+  }
+  if (got.size > 0) AR.saveSession();
+}
+AR.loadSyxBytes = loadSyxBytes;
 
 function doSaveBundle() {
   if (!S.pattern.raw || !S.pattern.syxMeta) return;
@@ -633,43 +690,7 @@ AR.midiInit = function() {
     S.requests.pendingSounds.clear();
     S.requests.savePending = false;
     const reader = new FileReader();
-    reader.onload = () => {
-      const bytes = new Uint8Array(reader.result);
-      let i = 0;
-      let count = 0;
-      const got = new Set();   // kinds accepted from this file
-      while (i < bytes.length) {
-        if (bytes[i] === SYSEX_START) {
-          let j = i + 1;
-          while (j < bytes.length && bytes[j] !== SYSEX_END) j++;
-          if (j < bytes.length) {
-            const kind = handleSysex(bytes.subarray(i, j + 1), /*fromFile=*/true);
-            if (kind) got.add(kind);
-            count++;
-            i = j + 1;
-          } else break;
-        } else {
-          i++;
-        }
-      }
-      if (count === 0) {
-        setStatus('No valid sysex messages found in file', 'err');
-        return;
-      }
-      if (got.has('sound') && S.pattern.raw) {
-        // One refresh for all the file's sounds (sound-lock machine names)
-        renderGrid(S.pattern.raw, S.ui.stepPage);
-      }
-      // A pattern-only file borrows the connected Rytm's sound pool so sound
-      // locks still resolve.  A bundle with its own sounds is kept as-is.
-      // Stored patterns from the file went into the bank browser; open the
-      // first one unless the file also had a workbuffer pattern.
-      if (got.has('bankPattern') && AR.bank) AR.bank.afterFileLoad(!got.has('pattern'));
-      if ((got.has('pattern') || got.has('bankPattern')) && !got.has('sound') && S.midi.output) {
-        requestAllSoundPool();
-      }
-      if (got.size > 0) AR.saveSession();
-    };
+    reader.onload = () => loadSyxBytes(new Uint8Array(reader.result));
     reader.readAsArrayBuffer(file);
     U.syxFileIn.value = '';
   });

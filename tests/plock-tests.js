@@ -186,6 +186,31 @@
     }
   });
 
+  // ── .syx files ──
+  test('file: a kit saved next to a stored pattern goes to that slot, not to the workbuffer', () => {
+    const S = AR.state, B = S.bank;
+    const saved = localStorage.getItem('plock_session');
+    try {
+      AR.newPattern();
+      const wbKit = S.pattern.kit;
+      const fileKit = wbKit.slice(); fileKit[KIT_TRACKS_BASE + 5] ^= 0x01;       // any difference will do
+      const pat = buildSysexMessage(fresh(), { devId: 0, dumpId: AR_SYSEX_DUMP_ID_PATTERN, verHi: 1, verLo: 1, objNr: 2 });
+      const kit = buildSysexMessage(fileKit, { devId: 0, dumpId: AR_SYSEX_DUMPX_ID_KIT, verHi: 1, verLo: 1, objNr: 0 });
+      const bytes = new Uint8Array(pat.length + kit.length);
+      bytes.set(pat); bytes.set(kit, pat.length);
+      AR.loadSyxBytes(bytes);
+      eq(S.pattern.name, 'A03');
+      ok(AR.history.sameBytes(S.pattern.kit, fileKit), 'the open slot shows the file\'s kit');
+      AR.bank.activate('wb');
+      ok(AR.history.sameBytes(S.pattern.kit, wbKit), 'the workbuffer kept its own kit');
+      AR.bank.activate(2);
+      ok(AR.history.sameBytes(S.pattern.kit, fileKit), 'and the slot gets its kit back');
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+      if (saved === null) localStorage.removeItem('plock_session'); else localStorage.setItem('plock_session', saved);
+    }
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

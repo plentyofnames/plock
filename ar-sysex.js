@@ -144,6 +144,15 @@
       return (m >= 2 && m <= 64) ? m : ownSteps;
     }
 
+    // ─── Swing ────────────────────────────────────────────────────────────────
+    // Delay, in the units of stepDur, that swing adds to a step with these
+    // trig flags.  The SWING flag is the pattern's swing mask: a step that
+    // carries it is delayed by (swing% − 50)/50 of a step, wherever it sits —
+    // not only the even-numbered steps that carry it by default.
+    function patternSwingDelay(flags, swingAmount, stepDur) {
+      return ((flags & AR_TRIG_SWING) !== 0 && swingAmount > 0) ? (swingAmount / 50) * stepDur : 0;
+    }
+
     // ─── Trig flags from packed 14-bit bitstream ──────────────────────────────
 
     function getTrigFlags(trigBits, stepIdx) {

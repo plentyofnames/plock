@@ -425,6 +425,21 @@
     eq(played, [[0, 0], [2880, 1]]);
   });
 
+  test('swing: any step that carries the swing flag is delayed, in the preview rule and in the MIDI export', () => {
+    AR.newPattern();
+    const raw = AR.state.pattern.raw;
+    raw[SWING_AMOUNT_OFFSET] = 16;                            // 66 %
+    eq(Math.round(patternSwingDelay(AR_TRIG_SWING, 16, 720)), 230);
+    eq(patternSwingDelay(0, 16, 720), 0, 'no flag, no delay');
+    eq(patternSwingDelay(AR_TRIG_SWING, 0, 720), 0, 'swing 50 %, no delay');
+    // step 2 carries the flag on a new pattern; step 3 gets it here
+    AR.applyOps([{ op: 'trig', track: 'BD', step: 2, on: true }, { op: 'trig', track: 'BD', step: 3, on: true, swing: true },
+                 { op: 'trig', track: 'BD', step: 5, on: true }]);
+    eq(AR.midiExport._trackNotes(BD).events.map(e => e.tick), [720 + 230, 1440 + 230, 2880],
+       'steps 2 and 3 swing, step 5 (no flag) does not');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

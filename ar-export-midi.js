@@ -162,7 +162,6 @@
       if (!enabled || muted || !voices) continue;
 
       const accent   = (flags & AR_TRIG_ACCENT) !== 0;
-      const hasSwing = (flags & AR_TRIG_SWING)  !== 0;
 
       // Micro-timing (signed, in 1/384ths of 16 steps @ this track's speed).
       let microTicks = 0;
@@ -171,11 +170,8 @@
         const microSigned = (microRaw & UTIME_SIGN_BIT) ? microRaw - 64 : microRaw;
         microTicks = microSigned * (stepDur / 24);
       }
-      // Swing: delay odd-indexed steps.
-      let swingTicks = 0;
-      if (hasSwing && meta.swingAmount > 0 && (s & 1) === 1) {
-        swingTicks = (meta.swingAmount / 50) * stepDur;
-      }
+      // Swing: every step that carries the swing flag is delayed.
+      const swingTicks = patternSwingDelay(flags, meta.swingAmount, stepDur);
 
       // May fall outside [0, loopTicks) — foldToLoop wraps it afterwards.
       const hitTick = Math.round(s * stepDur + microTicks + swingTicks);
@@ -456,5 +452,7 @@
     init();
   }
 
-  AR.midiExport = { open: openDialog, run: runExport };
+  AR.midiExport = { open: openDialog, run: runExport,
+                    // for the self-tests: one track's notes, and the export options
+                    _trackNotes: (t) => buildTrackNotes(t, getMeta()), _cfg: cfg };
 })();

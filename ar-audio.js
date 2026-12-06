@@ -691,7 +691,6 @@
     const enabled = (flags & AR_TRIG_ENABLE) !== 0;
     const muted   = (flags & AR_TRIG_MUTE)   !== 0;
     const accent  = (flags & AR_TRIG_ACCENT) !== 0;
-    const hasSwing= (flags & AR_TRIG_SWING)  !== 0;
     // Lock trigs: SYN and SMP voices don't retrigger → no audible hit,
     // even though plocks on the step still apply on hardware.
     const voices  = (flags & (AR_TRIG_SYN_PL_SW | AR_TRIG_SMP_PL_SW)) !== 0;
@@ -717,12 +716,9 @@
     const microSigned = (microRaw & UTIME_SIGN_BIT) ? microRaw - 64 : microRaw;
     const microTicks = microSigned * (ts.stepDur / 24);
 
-    // Swing: delay odd-indexed steps (s=1,3,5,...) by (pct-50)/50 * stepDur
+    // Swing: every step that carries the swing flag is delayed
     const meta = getPatternMeta();
-    let swingTicks = 0;
-    if (hasSwing && meta.swingAmount > 0 && (s & 1) === 1) {
-      swingTicks = (meta.swingAmount / 50) * ts.stepDur;
-    }
+    const swingTicks = patternSwingDelay(flags, meta.swingAmount, ts.stepDur);
 
     const hitTick = tickOfStep + microTicks + swingTicks;
     // Clamp to ctx.currentTime so that all envelope setValueAtTime/ramp calls

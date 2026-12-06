@@ -274,7 +274,9 @@ var setStatus = AR.setStatus;
         if (e.altKey) {
           const SYN_SMP_EN = AR_TRIG_SYN_PL_EN | AR_TRIG_SMP_PL_EN;
           if (!curOn) {
-            const base = curFlags === 0 ? defTrigFlags : curFlags;
+            // An untouched step takes the track's default flags; the swing mark
+            // belongs to the position and does not make a step "touched".
+            const base = (curFlags & ~AR_TRIG_SWING) === 0 ? (curFlags | defTrigFlags) : curFlags;
             setTrigFlags(trigBits, stepIdx,
               (base | AR_TRIG_ENABLE | SYN_SMP_EN) & ~SYN_SMP);
           } else if ((curFlags & SYN_SMP) !== 0) {
@@ -287,20 +289,10 @@ var setStatus = AR.setStatus;
           return;
         }
 
-        if (curOn) {
-          setTrigFlags(trigBits, stepIdx, curFlags & ~AR_TRIG_ENABLE);
-        } else {
-          let nf;
-          if (curFlags === 0) {
-            nf = defTrigFlags | AR_TRIG_ENABLE;
-          } else {
-            nf = curFlags | AR_TRIG_ENABLE;
-            if ((nf & SYN_SMP) === 0) {
-              nf = (nf | SYN_SMP) & ~(AR_TRIG_SYN_PL_EN | AR_TRIG_SMP_PL_EN);
-            }
-          }
-          setTrigFlags(trigBits, stepIdx, nf);
-        }
+        // One rule for a click, a batch edit and the Claude adapter: an
+        // untouched step — its swing mark aside — takes the track's default
+        // trig flags (see AR.ops.setTrigOn).
+        AR.ops.setTrigOn(S.pattern.raw, t, stepIdx, !curOn);
         refreshAfterEdit();
       });
     }

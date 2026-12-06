@@ -283,6 +283,25 @@
     AR.newPattern();
   });
 
+  test('grid: a trig clicked onto a swing-marked step gets the same flags as one set through ops', () => {
+    AR.newPattern();
+    const cell = (s, t) => document.querySelector('#grid .track-row[data-track="' + t + '"] .step[data-step="' + s + '"]');
+    const viaOps = fresh();
+    O.setTrigOn(viaOps, BD, 1, true);
+    cell(1, BD).click();                                    // step 2: swing-marked on a new pattern
+    const got = O.getFlags(AR.state.pattern.raw, BD, 1);
+    eq(got, O.getFlags(viaOps, BD, 1));
+    ok(got & AR_TRIG_ENV_PL_SW, 'the ENV switch of the track default is there');
+    ok(got & AR_TRIG_SWING, 'and the swing mark is kept');
+    cell(1, BD).click();
+    eq(O.getFlags(AR.state.pattern.raw, BD, 1) & AR_TRIG_ENABLE, 0, 'second click turns it off');
+    // a lock trig (alt-click) on a swing-marked step also starts from the track default
+    cell(3, BD).dispatchEvent(new MouseEvent('click', { altKey: true, bubbles: true, cancelable: true }));
+    const lf = O.getFlags(AR.state.pattern.raw, BD, 3);
+    ok((lf & AR_TRIG_ENABLE) && (lf & AR_TRIG_ENV_PL_SW) && !(lf & (AR_TRIG_SYN_PL_SW | AR_TRIG_SMP_PL_SW)), 'lock trig keeps ENV, drops SYN/SMP');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

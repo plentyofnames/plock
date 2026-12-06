@@ -323,6 +323,26 @@
     AR.newPattern();
   });
 
+  test('length: drawing a pattern never writes to it; normal mode with master length INF plays the tracks\' own length', () => {
+    AR.newPattern();
+    const raw = AR.state.pattern.raw;
+    const cell = (s, t) => document.querySelector('#grid .track-row[data-track="' + t + '"] .step[data-step="' + s + '"]');
+    writeU16BE(raw, MASTER_LENGTH_OFFSET, 1);                // INF: no normal-mode length
+    const before = raw.slice();
+    AR.rerender();
+    ok(AR.history.sameBytes(raw, before), 'rendering left the bytes alone');
+    eq(patternTrackSteps(raw, BD), 16, 'the tracks\' own 16 steps');
+    ok(/Len: 16\/16/.test(document.getElementById('pattern-meta').textContent), 'meta bar shows 16: ' + document.getElementById('pattern-meta').textContent);
+    ok(!cell(15, BD).classList.contains('inactive') && cell(16, BD).classList.contains('inactive'), 'grid ends after step 16');
+    writeU16BE(raw, MASTER_LENGTH_OFFSET, 32);               // a real normal-mode length wins
+    eq(patternTrackSteps(raw, 3), 32);
+    raw[SCALE_MODE_OFFSET] = 1;                              // advanced: each track its own
+    raw[4 + 3 * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET] = 12;
+    eq([patternTrackSteps(raw, 3), patternTrackSteps(raw, 4)], [12, 16]);
+    eq(O.describe(raw).tracks[3].steps, 12);
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

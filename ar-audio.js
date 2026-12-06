@@ -130,6 +130,7 @@
     // effect on the next scheduler tick.  Use getters that look up the
     // current value from AR.state.pattern.raw every time.
     const trk = {
+      t,
       base,
       trigBits:     raw.subarray(base + TRIG_BITS_OFFSET, base + 112),
       notes:        base + NOTE_OFFSET,
@@ -209,17 +210,16 @@
     const bpmRaw = isPrjMode
       ? (settings[SETTINGS_BPM_MSB_OFFSET] << 8) | settings[SETTINGS_BPM_LSB_OFFSET]
       : (raw[BPM_MSB_OFFSET] << 8) | raw[BPM_LSB_OFFSET];
-    // master_length @0x3321 (u16be).  In normal mode this is the shared track
-    // length.  In advanced mode it's the master-restart length: all tracks
-    // snap back to step 0 at this boundary regardless of their own length.
-    // Special values: 0 → 64 (legacy/default), 1 → infinite (no master restart).
+    // master_length @0x3321 (u16be).  In advanced mode it's the master-restart
+    // length: all tracks snap back to step 0 at this boundary regardless of
+    // their own length (1 → infinite, no master restart).  In normal mode it
+    // is the shared track length — see patternTrackSteps (ar-sysex.js).
     const rawMasterLen = (raw[MASTER_LENGTH_OFFSET] << 8) | raw[MASTER_LENGTH_OFFSET + 1];
     return {
       bpm:          bpmRaw ? bpmRaw / 120 : 120,
       swingAmount:  raw[SWING_AMOUNT_OFFSET],   // 0..30; actual % = 50 + this
       scaleMode:    raw[SCALE_MODE_OFFSET],     // 0 normal, 1 advanced
       masterSpeed:  raw[MASTER_SPEED_OFFSET] & SPEED_VALUE_MASK,
-      masterLen:    rawMasterLen || 64,         // used by trackNumSteps (normal mode)
       masterLenRaw: rawMasterLen,               // raw value (1 = infinite in adv mode)
     };
   }
@@ -230,10 +230,8 @@
     return SPEED_TICKS[speedIdx];
   }
 
-  function trackNumSteps(trk, meta) {
-    if (meta.scaleMode) return Math.max(1, Math.min(64, trk.numSteps));
-    const m = meta.masterLen;
-    return (m === 0 || m === 1) ? 64 : Math.min(64, m);
+  function trackNumSteps(trk) {
+    return patternTrackSteps(AR.state.pattern.raw, trk.t);
   }
 
   // Distance (in ticks) from step `fromStep` to the next enabled trig on

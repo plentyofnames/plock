@@ -326,6 +326,7 @@ var setStatus = AR.setStatus;
       const stepOffset = page * 32;
       const swingAmount = readU8(raw, SWING_AMOUNT_OFFSET);
       const gridScaleMode = readU8(raw, SCALE_MODE_OFFSET);
+      // Master length, for the advanced-mode restart marker below
       const gridMasterLenRaw = readU16BE(raw, MASTER_LENGTH_OFFSET);
       const gridMasterSteps = (gridMasterLenRaw === 0 || gridMasterLenRaw === 1)
         ? 64 : Math.min(gridMasterLenRaw, 64);
@@ -335,10 +336,7 @@ var setStatus = AR.setStatus;
       // Page button state
       let maxSteps = 0;
       for (let t = 0; t < AR_NUM_TRACKS; t++) {
-        const ns = gridScaleMode
-          ? raw[4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET]
-          : gridMasterSteps;
-        maxSteps = Math.max(maxSteps, ns);
+        maxSteps = Math.max(maxSteps, patternTrackSteps(raw, t));
       }
       const page1Avail = maxSteps > 32;
       U.btnPage1.disabled = !page1Avail;
@@ -358,7 +356,7 @@ var setStatus = AR.setStatus;
       for (let t = 0; t < AR_NUM_TRACKS; t++) {
         const trackBase = 4 + t * AR_TRACK_V5_SZ;
         const trigBits  = raw.subarray(trackBase + TRIG_BITS_OFFSET, trackBase + 112);
-        const numSteps  = gridScaleMode ? raw[trackBase + NUM_STEPS_OFFSET] : gridMasterSteps;
+        const numSteps  = patternTrackSteps(raw, t);
 
         const row = document.createElement('div');
         row.className = 'track-row';
@@ -841,10 +839,7 @@ var setStatus = AR.setStatus;
       const trigBits  = S.pattern.raw.subarray(trackBase + TRIG_BITS_OFFSET, trackBase + 112);
       const flags     = getTrigFlags(trigBits, s);
       const isOn      = (flags & AR_TRIG_ENABLE) !== 0;
-      const spScaleMode = readU8(S.pattern.raw, SCALE_MODE_OFFSET);
-      const spMasterLenRaw = readU16BE(S.pattern.raw, MASTER_LENGTH_OFFSET);
-      const spMasterSteps = (spMasterLenRaw === 0 || spMasterLenRaw === 1) ? 64 : Math.min(spMasterLenRaw, 64);
-      const numSteps  = spScaleMode ? S.pattern.raw[trackBase + NUM_STEPS_OFFSET] : spMasterSteps;
+      const numSteps  = patternTrackSteps(S.pattern.raw, t);
       const beyond    = s >= numSteps;
       const isLockTrig = !beyond && isOn &&
         (flags & (AR_TRIG_SYN_PL_SW | AR_TRIG_SMP_PL_SW)) === 0;
@@ -1112,15 +1107,15 @@ var setStatus = AR.setStatus;
 
     // Master length field (N/D with text entry + arrows)
     // Encoding: 0=1024, 1=INF, 2-1023=2-1023
+    // Advanced mode shows the master length as stored.  Normal mode shows the
+    // length the pattern plays (patternTrackSteps).  Drawing writes nothing:
+    // a stored value that is no normal-mode length stays until it is edited.
     function buildMasterLenField(raw, scaleMode, container) {
-      let masterLenRaw = readU16BE(raw, MASTER_LENGTH_OFFSET);
-      if (!scaleMode && (masterLenRaw === 0 || masterLenRaw === 1 || masterLenRaw > 64)) {
-        masterLenRaw = 64;
-        raw[MASTER_LENGTH_OFFSET] = 0;
-        raw[MASTER_LENGTH_OFFSET + 1] = 64;
-      }
-      const disp = masterLenRaw === 1 ? 'INF'
-        : (masterLenRaw === 0 ? '1024' : String(masterLenRaw));
+      const normalLen = () => patternTrackSteps(raw, 0);
+      const masterLenRaw = scaleMode ? readU16BE(raw, MASTER_LENGTH_OFFSET) : normalLen();
+      const isInf = scaleMode && masterLenRaw === 1;
+      const disp = isInf ? 'INF'
+        : (scaleMode && masterLenRaw === 0 ? '1024' : String(masterLenRaw));
 
       const wrap = document.createElement('span');
       wrap.appendChild(document.createTextNode('Len: '));
@@ -1128,8 +1123,8 @@ var setStatus = AR.setStatus;
       v.className = 'meta-val editable';
       v.textContent = disp;
       wrap.appendChild(v);
-      if (masterLenRaw !== 1) {
-        const displayNum = masterLenRaw === 0 ? 1024 : masterLenRaw;
+      if (!isInf) {
+        const displayNum = (scaleMode && masterLenRaw === 0) ? 1024 : masterLenRaw;
         const suf = document.createElement('span');
         suf.className = 'meta-suffix';
         suf.textContent = '/' + metaStepDenom(displayNum);
@@ -1168,7 +1163,7 @@ var setStatus = AR.setStatus;
       wrap.appendChild(metaArrowBtn('▼', () => {
         const n = readLen();
         if (!scaleMode) {
-          const cur = (n === 0 || n === 1) ? 64 : Math.min(n, 64);
+          const cur = normalLen();
           if (cur > 2) writeLen(cur - 1);
         } else {
           if (n === 1) writeLen(0);
@@ -1180,7 +1175,7 @@ var setStatus = AR.setStatus;
       wrap.appendChild(metaArrowBtn('▲', () => {
         const n = readLen();
         if (!scaleMode) {
-          const cur = (n === 0 || n === 1) ? 64 : Math.min(n, 64);
+          const cur = normalLen();
           if (cur < 64) writeLen(cur + 1);
         } else {
           if (n === 1) writeLen(2);

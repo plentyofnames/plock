@@ -129,6 +129,21 @@
       return syx;
     }
 
+    // ─── Track length ─────────────────────────────────────────────────────────
+    // Number of steps track t plays (1–64) — the one rule for the grid, the
+    // step panel, the preview and the MIDI export.
+    //   Advanced scale mode: the track's own length.
+    //   Normal mode: one length for the whole pattern, the master length when
+    //   it holds one (2–64).  INF, 1024 or more than 64 cannot be a normal-mode
+    //   length; then the track's own step count is taken, not a guess.
+    function patternTrackSteps(raw, t) {
+      const own = raw[4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET] || 16;
+      const ownSteps = Math.max(1, Math.min(64, own));
+      if (raw[SCALE_MODE_OFFSET]) return ownSteps;
+      const m = (raw[MASTER_LENGTH_OFFSET] << 8) | raw[MASTER_LENGTH_OFFSET + 1];
+      return (m >= 2 && m <= 64) ? m : ownSteps;
+    }
+
     // ─── Trig flags from packed 14-bit bitstream ──────────────────────────────
 
     function getTrigFlags(trigBits, stepIdx) {

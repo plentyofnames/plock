@@ -116,7 +116,7 @@
       swingAmount: raw[SWING_AMOUNT_OFFSET],
       scaleMode:   raw[SCALE_MODE_OFFSET],
       masterSpeed: raw[MASTER_SPEED_OFFSET] & SPEED_VALUE_MASK,
-      masterLen:   rawMasterLen || 64,
+      masterLenRaw: rawMasterLen,
     };
   }
 
@@ -126,13 +126,8 @@
     const idx = meta.scaleMode ? (speedByte & SPEED_VALUE_MASK) : meta.masterSpeed;
     return SPEED_TICKS[idx];
   }
-  function trackNumSteps(t, meta) {
-    if (meta.scaleMode) {
-      const n = S.pattern.raw[trackBase(t) + NUM_STEPS_OFFSET] || 16;
-      return Math.max(1, Math.min(64, n));
-    }
-    const m = meta.masterLen;
-    return (m === 0 || m === 1) ? 64 : Math.min(64, m);
+  function trackNumSteps(t) {
+    return patternTrackSteps(S.pattern.raw, t);
   }
 
   // Ticks from `fromStep` to the next enabled trig on this track (for ∞ retrig).

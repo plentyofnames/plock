@@ -55,3 +55,55 @@ in the repo (or the `pattern-viewer` launch config) and open
       and tell you to write.
 - [ ] From the studio page on the live site (https), check whether the Claude button can connect to
       `ws://127.0.0.1`. If the browser blocks it, use the local copy.
+
+# Hardware test checklist — branch `review-fixes-2`
+
+Fixes for the 16 findings of the whole-repo review. All of it was tested in
+the browser only; `plock.html?test` should report 36/36. The points below are
+the ones where Plock had to pick a behaviour the Rytm has not confirmed.
+
+## 6. Lengths and scale mode
+- [ ] On the Rytm, make a normal-mode pattern of 24 steps and **Get from AR**:
+      grid, preview and step inspector all show 24 steps on every track.
+- [ ] On the Rytm, take an advanced-mode pattern with different track lengths,
+      switch it to normal mode, and get it. Which length does the Rytm play?
+      Plock takes the master length when it is 2–64, otherwise each track's own
+      step count — note it if the Rytm does something else.
+- [ ] Switch that pattern back to advanced on the Rytm: are the old track
+      lengths still there? Plock overwrites all 13 with the master length on
+      ADV → NRM (and says so). If the Rytm keeps them, Plock should too.
+
+## 7. Trigs, locks and swing
+- [ ] Click a trig onto an empty step, including an even-numbered one, and send
+      it: it sounds like a trig entered on the Rytm (SYN / SMP / ENV / LFO as the
+      track defaults). Same for an ⌥-click lock trig.
+- [ ] Set swing to 66 % and, in the Rytm's swing menu, mark an odd-numbered
+      step (say step 3). The Rytm should delay it; Plock's preview and MIDI
+      export now delay every marked step, not only the even-numbered ones.
+- [ ] Put a lock on a trig in Plock, turn the trig off (the cell keeps a small
+      corner), send it. The step is silent on the Rytm. Enter a trig there on
+      the Rytm: does the lock come back? (The Rytm itself erases locks when a
+      trig is removed; Plock keeps them until **Clear**.)
+- [ ] **Clear** in the step inspector, send: the step is empty on the Rytm.
+
+## 8. MIDI and files
+- [ ] With the Rytm playing and sending clock, **Get from AR** and **Fetch
+      bank**: every dump arrives, and the log shows no "Rejected … dump" lines.
+- [ ] Edit a pattern without sending it, then **Get from AR**: Plock asks
+      first. After **Send to AR** or a save it does not ask.
+- [ ] Load a `.syx` from another device: nothing changes, and the status says
+      the file holds no Analog Rytm data.
+
+## 9. Preview and export, by ear
+- [ ] Advanced mode, master length 24, one track at 1/8× speed: the preview
+      restarts every track together, as the Rytm does.
+- [ ] Choke pairs follow the tracks: CH cuts OH, RS / CP, MT / HT and CY / CB
+      cut each other, and a ringing LT is not cut by MT.
+- [ ] Change the BPM while the preview plays: it follows without a jump, and
+      the playheads stay on the steps you hear.
+- [ ] Export MIDI from that advanced pattern: a track cut short by the master
+      length comes out one master cycle long. With **Conditional trigs**
+      unticked, trigs with a probability or condition are left out.
+- [ ] Set a groove on a track, reload the page, and switch to another bank slot
+      and back: the groove controls still show the feel, and changing the
+      amount does not add the feel a second time.

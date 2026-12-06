@@ -12,7 +12,9 @@ away from the hardware.
 ## Features
 
 - **Trig grid**: 12 tracks × up to 64 steps, two pages. Click to toggle,
-  ⌥-click for lock trigs, ⇧-click to mute.
+  ⌥-click for lock trigs, ⇧-click to mute. A trig that is turned off keeps
+  its locks (a small corner marks such steps, so turning it on again brings
+  them back); **Clear** in the step inspector empties the step.
 - **Parameter locks**: inspect and edit plocks for every per-step parameter
   (SYN/SMP/FLT/AMP/LFO, sends, trig conditions, retrig, micro-timing, swing,
   slide, sound locks).
@@ -24,7 +26,9 @@ away from the hardware.
   coverage" panel lists exactly what the preview reflects and what it ignores.
 - **MIDI I/O**: connects to the first port whose name contains "rytm";
   requests the current workbuffer pattern and kit via SysEx; sends edits back.
-- **File I/O**: load/save `.syx` pattern dumps locally.
+- **File I/O**: load/save `.syx` pattern dumps locally. Plock asks before
+  **Get from AR** or a loaded file replaces edits that were neither sent to
+  the Rytm nor saved.
 - **Undo / redo**: every edit, 100 levels per pattern (⌘Z / ⇧⌘Z or the
   toolbar buttons).
 - **Move trigs**: ◀ ▶ in the step inspector move a trig with everything on
@@ -132,7 +136,9 @@ access apps on this device — allow it, or use a local copy.
 ## Tests
 
 Open `plock.html?test`: the self-tests (ops, undo, bank editing against a fake
-Rytm) run in the page and report in the status bar and console.
+Rytm, preview scheduling, MIDI export) run in the page and report in the
+status bar and console. A test run keeps its session under a storage key of
+its own, so the pattern saved in this browser is left alone.
 
 ## Credits
 

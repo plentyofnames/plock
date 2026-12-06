@@ -343,6 +343,22 @@
     AR.newPattern();
   });
 
+  test('scale: ADV → NRM says that it overwrites the track lengths, and undo brings them back', () => {
+    AR.newPattern();
+    const raw = AR.state.pattern.raw;
+    const len = (t) => raw[4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET];
+    raw[SCALE_MODE_OFFSET] = 1; raw[4 + 2 * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET] = 12;
+    AR.refreshAfterEdit();
+    const field = [...document.querySelectorAll('#pattern-meta .meta-line > span')].find(n => /^Scale:/.test(n.textContent));
+    ok(/overwritten/.test(field.title), 'the tooltip warns: ' + field.title);
+    field.querySelector('.meta-arrow').click();
+    eq([raw[SCALE_MODE_OFFSET], len(2)], [0, 16], 'normal mode, track 3 now 16 steps');
+    ok(/1 track length set to 16 steps/.test(AR.log[AR.log.length - 1].msg), 'status: ' + AR.log[AR.log.length - 1].msg);
+    AR.history.undo();
+    eq([raw[SCALE_MODE_OFFSET], len(2)], [1, 12], 'undo restores mode and length');
+    AR.newPattern();
+  });
+
   if (window.__plockExtraTests) window.__plockExtraTests({ test, eq, ok, fresh, O });
 
   // ── Bank editing against a fake Rytm ──

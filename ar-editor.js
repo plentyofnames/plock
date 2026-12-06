@@ -972,8 +972,9 @@ var setStatus = AR.setStatus;
       });
     }
 
-    function metaArrowField(lbl, displayVal, onDown, onUp, target) {
+    function metaArrowField(lbl, displayVal, onDown, onUp, target, title) {
       const wrap = document.createElement('span');
+      if (title) wrap.title = title;
       wrap.appendChild(document.createTextNode(lbl + ': '));
       const v = document.createElement('span');
       v.className = 'meta-val';
@@ -1069,7 +1070,10 @@ var setStatus = AR.setStatus;
       const line = document.createElement('span');
       line.className = 'meta-line';
 
-      // Scale mode: arrows-only toggle (NRM / ADV)
+      // Scale mode: arrows-only toggle (NRM / ADV).  A normal-mode pattern has
+      // one length, kept in the master length and in every track's step count,
+      // so ADV → NRM overwrites the 13 track lengths.  That is said up front
+      // (tooltip) and when it happens (status); undo brings them back.
       const scaleMode = readU8(raw, SCALE_MODE_OFFSET);
       const toggleScale = () => {
         const wasAdv = raw[SCALE_MODE_OFFSET];
@@ -1081,11 +1085,22 @@ var setStatus = AR.setStatus;
             raw[MASTER_LENGTH_OFFSET] = 0;
             raw[MASTER_LENGTH_OFFSET + 1] = 64;
           }
-          for (let t = 0; t < 13; t++)
-            raw[4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET] = ml;
+          let changed = 0;
+          for (let t = 0; t < 13; t++) {
+            const o = 4 + t * AR_TRACK_V5_SZ + NUM_STEPS_OFFSET;
+            if (raw[o] !== ml) changed++;
+            raw[o] = ml;
+          }
+          if (changed) {
+            setStatus('Scale NRM: ' + changed + ' track length' + (changed > 1 ? 's' : '') + ' set to ' + ml +
+                      ' steps — undo brings ' + (changed > 1 ? 'them' : 'it') + ' back');
+          }
         }
       };
-      metaArrowField('Scale', scaleMode ? 'ADV' : 'NRM', toggleScale, toggleScale, line);
+      metaArrowField('Scale', scaleMode ? 'ADV' : 'NRM', toggleScale, toggleScale, line, scaleMode
+        ? 'Advanced: every track has its own length and speed.\nSwitching to NRM sets all 13 tracks to the master length ' +
+          '(64 when that is INF or longer than 64) — their own lengths are overwritten; undo brings them back.'
+        : 'Normal: one length and speed for all tracks.\nADV gives every track its own length and speed.');
 
       // Master length
       buildMasterLenField(raw, scaleMode, line);

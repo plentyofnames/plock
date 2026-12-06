@@ -612,6 +612,9 @@
     //   0 or 41 = OFF/NONE
     //   ≥9      = UI position + 8  (i.e. SYN_1 at UI pos 1 → byte 9)
     // libanalogrytm uses a different internal numbering (SYN_1=0, OFF=41).
+    // The encoding here was checked on the hardware: where libanalogrytm's
+    // sound.h says otherwise, it is the one that is wrong — do not "correct"
+    // this table to match it.
     // These helpers convert between firmware bytes and 0-based UI positions.
     function fwLfoDestToUi(fw) {
       if (fw === 0 || fw === 41) return 0; // OFF

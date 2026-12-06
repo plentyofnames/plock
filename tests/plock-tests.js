@@ -406,6 +406,25 @@
     }
   });
 
+  if (window.Plock) test('adapter: an open slot whose kit is not known does not borrow the workbuffer\'s kit', () => {
+    const B = AR.state.bank;
+    try {
+      AR.newPattern();                                               // workbuffer with the default kit
+      const wb = Plock.describe({ slot: 'WB' }).tracks[0];
+      ok(wb.machine, 'workbuffer machine names come from its kit');
+      const named = wb.srcParams.map(p => p.split('=')[1]).find(n => n && n !== '-');
+      eq(Plock.apply({ dryRun: true, ops: [{ op: 'lock', track: 'BD', step: 1, param: 'SRC.' + named, value: 10 }] })[0].ok, true);
+      AR.bank.addFromFile(0, fresh(), { devId: 0, verHi: 1, verLo: 1 });
+      AR.bank.afterFileLoad(true);                                   // A01 open; nothing known about its kit
+      eq(Plock.describe({}).tracks[0].machine, null, 'no machine name from another pattern\'s kit');
+      const res = Plock.apply({ ops: [{ op: 'lock', track: 'BD', step: 1, param: 'SRC.' + named, value: 10 }] });
+      eq(res[0].ok, false, 'a machine parameter name is refused when the machine is unknown');
+      eq(Plock.apply({ ops: [{ op: 'lock', track: 'BD', step: 1, param: 'SRC.P2', value: 10 }] })[0].ok, true);
+    } finally {
+      B.entries.clear(); B.active = 'wb'; B.selected.clear();
+    }
+  });
+
   Promise.all(groups).then(() => {
     AR.newPattern();
     const failed = results.filter(r => !r.ok);

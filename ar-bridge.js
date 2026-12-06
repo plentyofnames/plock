@@ -39,12 +39,13 @@
     return list.map(slotKey);
   }
 
+  // The pattern's own kit bytes, or null when they aren't known here.  For an
+  // open slot this is not S.pattern.kit: the editor keeps showing the previous
+  // pattern's kit when the slot's own kit hasn't been fetched, and machine
+  // names or "SRC.<name>" parameters must never be taken from that one.
   function kitFor(k) {
-    if (k === B().active) return S.pattern.kit;
-    const e = AR.bank.view(k);
-    if (!e) return null;
-    if (k === 'wb') return e.kit || null;
-    return e.kitNr !== null && e.kitNr !== undefined && B().kits.has(e.kitNr) ? B().kits.get(e.kitNr).raw : null;
+    const kit = AR.bank.kitFor(k);
+    return kit ? kit.raw : null;
   }
 
   function slotInfo(k) {
@@ -130,7 +131,7 @@
           if (!AR.bank.has(k)) { out.push({ slot: label, ok: false, changed: false, error: 'not loaded — fetch or open it first' }); continue; }
           let res;
           if (k === bank.active) {
-            res = AR.applyOps(ops, { dryRun, atomic });
+            res = AR.applyOps(ops, { dryRun, atomic, kit: kitFor(k) });
           } else {
             const e = bank.entries.get(k);
             const prev = e.raw.slice();

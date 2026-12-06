@@ -142,7 +142,7 @@
   <script src="ar-sysex.js?v=36"></script>
   <script src="ar-groove.js?v=5"></script>
   <script src="ar-history.js?v=2"></script>
-  <script src="ar-ops.js?v=1"></script>
+  <script src="ar-ops.js?v=2"></script>
   <script src="ar-editor.js?v=40"></script>
   <script src="ar-midi.js?v=40"></script>
   <script src="ar-audio.js?v=36"></script>
@@ -177,7 +177,7 @@
       var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
       var tests = /[?&]test\b/.test(location.search)
         ? function () { load('tests/plock-tests.js?t=' + Date.now()); } : null;
-      if (window.PLOCK_ADAPTER === true || local) load('ar-bridge.js?v=5', tests);
+      if (window.PLOCK_ADAPTER === true || local) load('ar-bridge.js?v=6', tests);
       else if (tests) tests();
     })();
   </script>

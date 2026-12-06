@@ -701,12 +701,14 @@
 
   // Apply JSON ops to the open pattern: transaction, groove baselines kept in
   // step with any micro-timing the ops changed, one undo step, one redraw.
-  // opts: { atomic, dryRun, refresh (default true) }.
+  // opts: { atomic, dryRun, refresh (default true), kit (bytes or null, for
+  // "SRC.<machine param>" names; default: the kit shown in the editor) }.
   AR.applyOps = function (ops, opts) {
     opts = opts || {};
     if (!S.pattern.raw) return { ok: false, changed: false, results: [{ index: 0, status: 'error', message: 'no pattern loaded' }] };
     const before = S.pattern.raw.slice();
-    const res = apply(S.pattern.raw, ops, { atomic: opts.atomic, dryRun: opts.dryRun, kit: S.pattern.kit });
+    const res = apply(S.pattern.raw, ops, { atomic: opts.atomic, dryRun: opts.dryRun,
+                                            kit: opts.kit !== undefined ? opts.kit : S.pattern.kit });
     if (res.changed && !opts.dryRun) {
       if (AR.groove) {
         for (let t = 0; t < AR_NUM_TRACKS; t++) {

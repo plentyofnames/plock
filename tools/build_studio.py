@@ -143,23 +143,29 @@ def main() -> int:
     args = ap.parse_args()
 
     password = os.environ.get("PLOCK_STUDIO_PASSWORD")
+    save = False                                          # store it in .studio-password
     if not password:
         if args.set_password:
             password = getpass.getpass("Studio password: ")
             if password != getpass.getpass("Again: "):
                 print("Passwords differ — nothing written.", file=sys.stderr)
                 return 1
+            save = True
         elif args.new_password or not PASSWORD_FILE.exists():
             password = secrets.token_urlsafe(15)          # ~120 bits
+            save = True
         else:
             password = PASSWORD_FILE.read_text(encoding="utf-8").strip()
-        if args.set_password or args.new_password or not PASSWORD_FILE.exists():
-            PASSWORD_FILE.write_text(password + "\n", encoding="utf-8")
-            PASSWORD_FILE.chmod(0o600)
-            print(f"Password saved to {PASSWORD_FILE} (git-ignored).")
+    # Checked before anything is saved: a too-short password left in
+    # .studio-password would fail this build and every later one.
     if len(password) < 8:
         print("Use at least 8 characters — nothing written.", file=sys.stderr)
         return 1
+    if save:
+        PASSWORD_FILE.touch(mode=0o600, exist_ok=True)    # private from the start
+        PASSWORD_FILE.chmod(0o600)
+        PASSWORD_FILE.write_text(password + "\n", encoding="utf-8")
+        print(f"Password saved to {PASSWORD_FILE} (git-ignored).")
 
     salt = secrets.token_bytes(16)
     iv = secrets.token_bytes(12)

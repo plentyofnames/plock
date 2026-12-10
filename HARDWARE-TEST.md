@@ -107,3 +107,17 @@ the ones where Plock had to pick a behaviour the Rytm has not confirmed.
 - [ ] Set a groove on a track, reload the page, and switch to another bank slot
       and back: the groove controls still show the feel, and changing the
       amount does not add the feel a second time.
+
+# Hardware test checklist — branch `stolperbeats-grooves`
+
+The Stolperbeats timing shapes in the track panel's Groove list. Tested in the
+browser only; `plock.html?test` should report 38/38.
+
+## 10. Stolperbeats grooves
+- [ ] Sixteen straight trigs on one track, Groove **Shake**, **S7**, send: the
+      Rytm plays steps 2 and 4 of every beat a third of a step late, like the
+      preview, and like the Stolperbeats on Shake at Shuffle 7.
+- [ ] The same with a **Trip** and a **Clave** shape against the module at the
+      same Shuffle. Clave repeats every half bar, counted from step 1.
+- [ ] Drag the amount to its end on **Trip D** (the shape with the largest
+      moves): no step lands on its neighbour, and the Rytm still plays the shape.

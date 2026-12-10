@@ -31,6 +31,10 @@ away from the hardware.
   the Rytm nor saved.
 - **Undo / redo**: every edit, 100 levels per pattern (⌘Z / ⇧⌘Z or the
   toolbar buttons).
+- **Groove**: a per-track feel, written as micro-timing. The eleven
+  Stolperbeats timing shapes (Shake, Push, Trip A–D, Clave A–E), each with a
+  continuous amount and the module's Shuffle settings as one-click presets;
+  pull toward the quarters or a 3:3:2 pattern; humanize.
 - **Move trigs**: ◀ ▶ in the step inspector move a trig with everything on
   it (condition, micro-timing, note/velocity/length, retrig, sound lock,
   parameter locks). The swing mask stays with the step.

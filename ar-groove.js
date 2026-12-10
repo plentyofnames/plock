@@ -29,7 +29,8 @@
 //     Trip A–D and Clave A–E need different moves per step and are written as
 //     MICRO-TIMING, with an amount per track.  It is stored in % of a step
 //     (100 · p) and ends where the largest move reaches the µT ceiling, so a
-//     shape is never bent by single steps being clamped.  Choosing one takes
+//     shape is never bent by single steps being clamped.  The slider moves in
+//     whole percents as shown; the presets are exact.  Choosing one takes
 //     the track's swing trigs off: the shape is the whole timing, and the
 //     pattern's swing must not be added to it.
 //     The six tuplet shuffles of earlier versions were the Trip settings:
@@ -359,10 +360,13 @@
         });
       } else if (kind === 'shape') {
         const shown = 50 + st.amt / 2;
-        Object.assign(v, { min: 50, max: Math.floor((50 + tpl.max / 2) * 10) / 10, step: 0.1, value: shown,
+        // Whole percents, as the swing has them and a sequencer's knob; the
+        // settings in between (55.6 % …) are the preset buttons.
+        Object.assign(v, { min: 50, max: Math.floor(50 + tpl.max / 2), step: 1, value: shown,
                            disabled: false, text: pct1(shown) + '%' });
         v.title = 'Amount, as a swing percentage: 50% is straight, and at N% a factor-1 step sits where N% swing would put it.\n' +
-                  'The slider ends where micro-timing does. This track\'s swing trigs are off.';
+                  'The slider moves in whole percents and ends where micro-timing does; S2 … S7 set the exact Stolperbeats settings.\n' +
+                  'This track\'s swing trigs are off.';
         v.presets = tpl.presets.map(p => ({
           shuffle: p.shuffle, value: 50 + p.amt / 2, on: Math.abs(p.amt - st.amt) < 1e-6,
           title: 'Stolperbeats Shuffle ' + p.shuffle + ': ' + pct1(50 + p.amt / 2) + '% (' + p.num + '/' + p.den + ' of a step)' +
@@ -382,7 +386,7 @@
       if (kind === 'swing') {
         S.pattern.raw[SWING_AMOUNT_OFFSET] = Math.max(SWING_MIN, Math.min(SWING_MAX, Math.round(x))) - SWING_MIN;
       } else {
-        AR.groove.setAmount(t, kind === 'shape' ? (x - 50) * 2 : x);
+        AR.groove.setAmount(t, kind === 'shape' ? (Math.round(x) - 50) * 2 : x);
       }
     },
 

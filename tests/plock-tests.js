@@ -332,6 +332,7 @@
       // The amount ends where the step that moves most reaches the µT range:
       // the shape keeps its proportions, no single step is clamped.
       eq(shapes.filter(sh => sh.kind === 'swing').map(sh => sh.key), ['shake', 'push'], 'the two with factors 0 and 1 only');
+      const ends = [];
       for (const sh of shapes.filter(sh => sh.kind === 'shape')) {
         G.setTemplate(CH, sh.key);
         G.setAmount(CH, 1000);
@@ -342,10 +343,14 @@
         ok(peak <= 23 && peak >= 22, sh.name + ': the largest move is at the µT limit (' + peak + ')');
         ok(sh.presets.every(p => p.amt < sh.max), sh.name + ': its settings are inside the range');
         const v = G.view(CH);
-        ok(v.min === 50 && v.max <= 50 + sh.max / 2 && v.max > 50 + sh.max / 2 - 0.1, sh.name + ': slider 50 … ' + v.max + ' %');
+        eq([v.min, v.max, v.step], [50, Math.floor(50 + sh.max / 2), 1], sh.name + ': the slider moves in whole percents');
         G.setShown(CH, v.max);
-        ok(S.ui.groove[CH].amt <= sh.max && S.ui.groove[CH].amt > sh.max - 0.21, sh.name + ': the slider\'s end is the largest amount');
+        eq(S.ui.groove[CH].amt, (v.max - 50) * 2, sh.name + ': its end is the last whole percent in range');
+        G.setShown(CH, 55.4);
+        eq(S.ui.groove[CH].amt, 10, sh.name + ': anything from the slider is a whole percent');
+        ends.push(v.max);
       }
+      eq(ends, [73, 97, 65, 57, 73, 61, 65, 61, 59], 'Trip A–D and Clave A–E end at these percentages');
 
       // A session saved before the shapes: 'shape3' (xx--xx) at 60 % is Trip A at 60 % of 1/3.
       G.setTemplate(CH, 'tripA');
@@ -416,7 +421,7 @@
       pick('tripA');                                     // micro-timing: its own amount, swing trigs off
       eq(presets().map(b => b.textContent), ['S3', 'S4', 'S5'], 'Trip A is three of the module\'s Shuffles');
       eq(presets().map(b => b.classList.contains('on')), [true, false, false], 'it starts at the first of them');
-      eq([slider().min, slider().max, slider().step], ['50', '73.9', '0.1'], 'the slider covers the shape\'s range');
+      eq([slider().min, slider().max, slider().step], ['50', '73', '1'], 'the slider covers the shape\'s range in whole percents');
       eq(readout(), '55.6%');
       eq(S.pattern.raw[SWING_AMOUNT_OFFSET], 10, 'the pattern\'s swing is left alone');
       presets()[2].click();                              // S5 = 1/3 of a step

@@ -19,7 +19,8 @@
 //     setting, so the same shape at the same percentage is the same timing
 //     on either.
 //
-//     Shake and Push have only the factors 0 and 1, which is what the Rytm's
+//     Shake — listed as "Shuffle (Shake)": it is a sequencer's shuffle — and
+//     Push have only the factors 0 and 1, which is what the Rytm's
 //     own swing does: they are written as SWING TRIGS on the steps with
 //     factor 1 (Shake: 2 and 4 of a beat, the Rytm's default; Push: 2, 3 and
 //     4), and their amount is the pattern's swing, whole percents from 50 to
@@ -76,7 +77,8 @@
   // Shuffle grids exactly).  pat = the Trip settings as tuplet patterns, the
   // names they had here before: n = length, 'x' = the slot a sixteenth lands on.
   const SHAPES = [
-    { key: 'shake',  name: 'Shake',   f: [0, 1, 0, 1],
+    // (Shake is shown as Shuffle, the name a sequencer has for it; the key stays.)
+    { key: 'shake',  name: 'Shuffle (Shake)', f: [0, 1, 0, 1],
       presets: { 2: [1, 7], 3: [2, 9], 4: [1, 5], 5: [1, 6], 6: [1, 4], 7: [1, 3] } },
     { key: 'push',   name: 'Push',    f: [0, 1, 1, 1],
       presets: { 2: [1, 7], 3: [1, 9], 4: [1, 5], 5: [1, 6], 6: [1, 4], 7: [2, 9] } },
@@ -348,7 +350,7 @@
         const swing = SWING_MIN + (S.pattern.raw ? S.pattern.raw[SWING_AMOUNT_OFFSET] : 0);
         Object.assign(v, { min: SWING_MIN, max: SWING_MAX, value: swing, disabled: false, text: swing + '%' });
         v.title = 'The pattern\'s swing (the Swing field above): every track with swing trigs follows it.\n' +
-                  'Shake has swing trigs on steps 2 and 4 of each beat, Push on 2, 3 and 4.';
+                  'Shuffle (the Stolperbeats\' Shake) has swing trigs on steps 2 and 4 of each beat, Push on 2, 3 and 4.';
         v.presets = tpl.presets.map((p) => {
           const exact = pct1(SWING_MIN + 50 * p.num / p.den), whole = swingOf(p);
           return { shuffle: p.shuffle, value: whole, on: whole === swing,

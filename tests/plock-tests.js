@@ -311,7 +311,7 @@
       // Every Timing of the module has its Shuffles 2–7 exactly once (1 is straight).
       const shapes = G.shapes();
       eq(shapes.map(sh => sh.name).join(', '),
-         'Shake, Push, Trip A, Trip B, Trip C, Trip D, Clave A, Clave B, Clave C, Clave D, Clave E');
+         'Shuffle (Shake), Push, Trip A, Trip B, Trip C, Trip D, Clave A, Clave B, Clave C, Clave D, Clave E');
       for (const timing of ['shake', 'push', 'trip', 'clave']) {
         const shuffles = shapes.filter(sh => sh.key.startsWith(timing)).flatMap(sh => sh.presets.map(p => p.shuffle));
         eq(shuffles.sort(), [2, 3, 4, 5, 6, 7], timing + ': one shape and amount per Shuffle');

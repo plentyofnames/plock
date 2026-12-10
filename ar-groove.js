@@ -1,19 +1,28 @@
 // ─── Groove / shuffle templates (auto micro-timing) ──────────────────────────
 // Applies a per-track timing "feel" by writing the pattern's micro-timing bytes.
-// Two families, both anchored to the quarter-note pulse so they never re-meter:
+// Three families, all anchored to the pulse so they never re-meter:
 //
-//   SHUFFLE (shapes)  — keep the downbeats fixed, re-space the 4 sixteenths of
-//     each beat onto an n-tuplet grid.  A shape is written as a pattern string
-//     (e.g. "x-x-x-x"): n = string length, the 4 'x' positions are the tuplet
-//     slots the sixteenths land on.  The offset of the j-th sixteenth, in
-//     micro-timing units (1 unit = 1/24 step), is:
-//                 offset_j = 96 · slot_j / n  −  24 · j
-//     A 0–100% STRENGTH slider interpolates straight-16ths → full shape.
+//   SHAPES (Stolperbeats timings) — the first step of every period stays; the
+//     others move by a fixed pattern of whole-number factors times one
+//     continuous amount p (a fraction of a 16th step; + late, − early):
+//                 offset_k = factors[k] · p        k = step mod period
+//     The period is a beat (4 steps) or, for the Clave shapes, half a bar
+//     (8 steps), counted from the bar's first step.  The eleven shapes are
+//     Shake, Push, Trip A–D and Clave A–E, measured from the Stolperbeats
+//     module's trigger outputs: every Timing × Shuffle setting of the module
+//     is one of these shapes at one amount, kept here as a preset (S2 … S7;
+//     Shuffle 1 is straight).  The amount is stored in % of a step (100 · p)
+//     and ends where the largest move reaches the µT ceiling, so a shape is
+//     never bent by single steps being clamped.
+//     The six tuplet shuffles of earlier versions were the Trip settings:
+//     "x-x-x-x" = Trip C at 1/7, "x-x--x-x-" / "xx-xx" / "xx--xx" = Trip A at
+//     1/9, 1/5, 1/3, "xx---x-x" = Trip B at 1/2, "xx----x-x" = Trip D at 1/9.
 //
-//   PULL / PUSH        — move every trig toward (or away from, slider goes ±)
+//   PULL TO ANCHORS    — move every trig toward (or away from, slider goes ±)
 //     its nearest anchor by a fraction of the distance.  Anchors are either the
-//     quarters or a 3:3:2 clave.  At +100% a note lands on its anchor (far ones
-//     clamp at the ±1-step ceiling, which is the natural cap).
+//     quarters or the 3:3:2 onsets.  At +100% a note lands on its anchor (far
+//     ones clamp at the ±1-step ceiling, which is the natural cap).  Not to be
+//     confused with the Push and Clave shapes above.
 //
 //   HUMANIZE           — seeded (deterministic) random jitter.
 //
@@ -43,47 +52,109 @@
   const CLAVE_ANCHORS = [0, 3, 6, 8, 11, 14];
 
   // ─── Templates ────────────────────────────────────────────────────────────
-  // Shuffle shapes, written in the pattern notation discussed.  n = length,
-  // 'x' = a tuplet slot a sixteenth lands on (must be exactly 4 per shape).
-  const SHAPE_PATTERNS = [
-    'x-x-x-x',     // 7
-    'x-x--x-x-',   // 9
-    'xx-xx',       // 5
-    'xx--xx',      // 6
-    'xx---x-x',    // 8
-    'xx----x-x',   // 9
+  // The Stolperbeats shapes: f = factor per step of the period (4 or 8 steps),
+  // presets = Shuffle setting → amount p as [numerator, denominator] of a 16th.
+  // From the Stolperbeats Analyzer's stolperbeats_groove_shapes.json (measured
+  // at the module's trigger outputs; the shapes reproduce all 28 Timing ×
+  // Shuffle grids exactly).  pat = the Trip settings as tuplet patterns, the
+  // names they had here before: n = length, 'x' = the slot a sixteenth lands on.
+  const SHAPES = [
+    { key: 'shake',  name: 'Shake',   f: [0, 1, 0, 1],
+      presets: { 2: [1, 7], 3: [2, 9], 4: [1, 5], 5: [1, 6], 6: [1, 4], 7: [1, 3] } },
+    { key: 'push',   name: 'Push',    f: [0, 1, 1, 1],
+      presets: { 2: [1, 7], 3: [1, 9], 4: [1, 5], 5: [1, 6], 6: [1, 4], 7: [2, 9] } },
+    { key: 'tripA',  name: 'Trip A',  f: [0, -1, 2, 1],
+      presets: { 3: [1, 9], 4: [1, 5], 5: [1, 3] }, pat: { 3: 'x-x--x-x-', 4: 'xx-xx', 5: 'xx--xx' } },
+    { key: 'tripB',  name: 'Trip B',  f: [0, -1, 1, 1],
+      presets: { 6: [1, 2] }, pat: { 6: 'xx---x-x' } },
+    { key: 'tripC',  name: 'Trip C',  f: [0, 1, 2, 3],
+      presets: { 2: [1, 7] }, pat: { 2: 'x-x-x-x' } },
+    { key: 'tripD',  name: 'Trip D',  f: [0, -5, 6, 5],
+      presets: { 7: [1, 9] }, pat: { 7: 'xx----x-x' } },
+    { key: 'claveA', name: 'Clave A', f: [0, 1, 2,  0, 1, 2,  0, 1], presets: { 2: [1, 7], 4: [1, 5] } },
+    { key: 'claveB', name: 'Clave B', f: [0, 1, 4,  0, 1, 4,  0, 1], presets: { 3: [1, 9] } },
+    { key: 'claveC', name: 'Clave C', f: [0, 2, 3,  0, 2, 3,  0, 2], presets: { 5: [1, 6] } },
+    { key: 'claveD', name: 'Clave D', f: [0, 1, 4,  0, 1, 4,  0, 0], presets: { 6: [1, 8] } },
+    { key: 'claveE', name: 'Clave E', f: [0, 2, 5,  0, 1, 5,  0, 1], presets: { 7: [1, 9] } },
   ];
 
-  function shapeOffsets(pat) {
-    const n = pat.length;
-    const slots = [];
-    for (let k = 0; k < n; k++) if (pat[k] === 'x') slots.push(k);
-    // offset_j (µT units) = 96·slot_j/n − 24·j   (96 = 4 sixteenths × 24 units)
-    return slots.map((sl, j) => (96 * sl / n) - (UNITS_PER_STEP * j));
+  // "0 −1 2 1", and for the 8-step shapes "0 1 2 · 0 1 2 · 0 1" (3 + 3 + 2).
+  function factorText(f) {
+    const txt = f.map(x => (x < 0 ? '−' + (-x) : String(x)));
+    if (f.length !== 8) return txt.join(' ');
+    return [txt.slice(0, 3), txt.slice(3, 6), txt.slice(6)].map(g => g.join(' ')).join(' · ');
   }
 
   const TEMPLATES = { none: { name: 'None' } };
-  SHAPE_PATTERNS.forEach((pat, i) => {
-    TEMPLATES['shape' + i] = {
-      name: pat.length + ' · ' + pat,
+  SHAPES.forEach((sh) => {
+    const maxF = Math.max.apply(null, sh.f.map(Math.abs));
+    TEMPLATES[sh.key] = {
+      name: sh.name + ' · ' + factorText(sh.f),
       kind: 'shape',
-      off: shapeOffsets(pat),   // 4-entry per-beat offset template, units, @100%
+      f: sh.f,
+      // Amounts are in % of a step (100 · p).  The largest: where the step
+      // that moves most reaches the µT ceiling (one decimal, rounded down).
+      max: Math.floor(1000 * LIMIT / (UNITS_PER_STEP * maxF)) / 10,
+      presets: Object.keys(sh.presets).map((n) => {
+        const [num, den] = sh.presets[n];
+        return { shuffle: Number(n), num, den, amt: 100 * num / den, pat: (sh.pat && sh.pat[n]) || null };
+      }),
     };
   });
-  TEMPLATES.pullQ = { name: 'Pull → Quarter',     kind: 'pull', anchors: 'quarters' };
-  TEMPLATES.pullC = { name: 'Pull → Clave 3:3:2', kind: 'pull', anchors: 'clave'   };
-  TEMPLATES.human = { name: 'Humanize',           kind: 'random' };
+  TEMPLATES.pullQ = { name: 'Pull → Quarter', kind: 'pull', anchors: 'quarters' };
+  TEMPLATES.pullC = { name: 'Pull → 3:3:2',   kind: 'pull', anchors: 'clave'   };
+  TEMPLATES.human = { name: 'Humanize',       kind: 'random' };
+
+  // Sessions saved before the shapes: the six tuplet shuffles, 0–100 % of the
+  // full pattern.  Each is a Trip shape; 100 % was its preset amount 1/n.
+  const LEGACY_SHAPES = {
+    shape0: ['tripC', 7], shape1: ['tripA', 9], shape2: ['tripA', 5],
+    shape3: ['tripA', 3], shape4: ['tripB', 2], shape5: ['tripD', 9],
+  };
 
   function kindOf(key) { return (TEMPLATES[key] && TEMPLATES[key].kind) || null; }
 
   // Grouped list for the dropdown.
   function groups() {
     return [
-      { label: '',                 items: [{ key: 'none', name: 'None' }] },
-      { label: 'Shuffle (0–100%)', items: SHAPE_PATTERNS.map((_, i) => ({ key: 'shape' + i, name: TEMPLATES['shape' + i].name })) },
-      { label: 'Pull / Push (±)',  items: [{ key: 'pullQ', name: TEMPLATES.pullQ.name }, { key: 'pullC', name: TEMPLATES.pullC.name }] },
-      { label: 'Random (0–100%)',  items: [{ key: 'human', name: TEMPLATES.human.name }] },
+      { label: '',                     items: [{ key: 'none', name: 'None' }] },
+      { label: 'Stolperbeats timings', items: SHAPES.map(sh => ({ key: sh.key, name: TEMPLATES[sh.key].name })) },
+      { label: 'Pull to anchors (±)',  items: [{ key: 'pullQ', name: TEMPLATES.pullQ.name }, { key: 'pullC', name: TEMPLATES.pullC.name }] },
+      { label: 'Random (0–100%)',      items: [{ key: 'human', name: TEMPLATES.human.name }] },
     ];
+  }
+
+  // The amount slider of a template: a shape's runs from 0 to its largest
+  // amount in % of a step, Pull from −100 to 100 %, the rest from 0 to 100 %.
+  function amountRange(key) {
+    const tpl = TEMPLATES[key];
+    if (tpl && tpl.kind === 'shape') return { min: 0, max: tpl.max, step: 0.1 };
+    return { min: tpl && tpl.kind === 'pull' ? -100 : 0, max: 100, step: 1 };
+  }
+
+  // An amount brought into its template's range (whole numbers, except shapes).
+  function clampAmount(key, val) {
+    const r = amountRange(key);
+    let v = Number(val);
+    if (!isFinite(v)) v = 0;
+    if (kindOf(key) !== 'shape') v = Math.trunc(v);
+    return Math.max(r.min, Math.min(r.max, v));
+  }
+
+  // A shape's Stolperbeats settings: [{ shuffle, num, den, amt, pat }].
+  function presets(key) {
+    const tpl = TEMPLATES[key];
+    return (tpl && tpl.presets) || [];
+  }
+
+  // The preset an amount is (within rounding), or null.
+  function presetAt(key, amt) {
+    return presets(key).find(p => Math.abs(p.amt - amt) < 1e-6) || null;
+  }
+
+  // An amount as the readout shows it: "14.3%" for a shape, "50%" otherwise.
+  function formatAmount(key, amt) {
+    return (kindOf(key) === 'shape' ? Math.round(amt * 10) / 10 : amt) + '%';
   }
 
   // ─── Anchor distance (signed steps to nearest anchor) ────────────────────
@@ -147,7 +218,7 @@
 
   // Offset (µT units) the active template applies to step s, before strength=0 short-circuit.
   function templateOffset(tpl, s, t, amt) {
-    if (tpl.kind === 'shape')  return (amt / 100) * tpl.off[s % 4];
+    if (tpl.kind === 'shape')  return (amt / 100) * tpl.f[s % tpl.f.length] * UNITS_PER_STEP;
     if (tpl.kind === 'pull') {
       if (tpl._maxD === undefined) tpl._maxD = maxAnchorDist(tpl.anchors);
       return (amt / 100) * (nearestAnchorDist(s, tpl.anchors) / tpl._maxD) * UNITS_PER_STEP;
@@ -182,14 +253,23 @@
   // Default slider position when a template is selected.
   function defaultAmt(key) {
     const k = kindOf(key);
-    if (k === 'shape')  return 100;
+    if (k === 'shape')  return TEMPLATES[key].presets[0].amt;   // its first Stolperbeats setting
     if (k === 'random') return 50;
     return 0;  // pull starts centred (no effect); none → 0
   }
 
   // ─── Public API (called from the track-defaults panel) ───────────────────
   AR.groove = {
-    groups, kindOf, ensure,
+    groups, kindOf, ensure, amountRange, presets, presetAt, formatAmount,
+
+    // The Stolperbeats shapes as plain data: key, name, factors per step of
+    // the period, largest amount, and the settings that are this shape.
+    shapes() {
+      return SHAPES.map(sh => ({
+        key: sh.key, name: sh.name, factors: sh.f.slice(), max: TEMPLATES[sh.key].max,
+        presets: TEMPLATES[sh.key].presets.map(p => Object.assign({}, p)),
+      }));
+    },
 
     setTemplate(t, key) {
       const st = ensure(t);
@@ -202,8 +282,7 @@
 
     setAmount(t, val) {
       const st = ensure(t);
-      const min = kindOf(st.tpl) === 'pull' ? -100 : 0;
-      st.amt = Math.max(min, Math.min(100, val | 0));
+      st.amt = clampAmount(st.tpl, val);
       if (st.tpl !== 'none' && !st.base) captureBaseline(t);
       apply(t);
     },
@@ -267,10 +346,13 @@
       const g = {};
       for (const k of Object.keys(data || {})) {
         const d = data[k], t = Number(k);
-        if (!(t >= 0 && t < AR_NUM_TRACKS) || !d || d.tpl === 'none' || !TEMPLATES[d.tpl]) continue;
+        if (!(t >= 0 && t < AR_NUM_TRACKS) || !d) continue;
+        let tpl = d.tpl, amt = Number(d.amt) || 0;
+        const old = LEGACY_SHAPES[tpl];
+        if (old) { tpl = old[0]; amt = amt / old[1]; }       // 100 % of the old shuffle = 1/n of a step
+        if (tpl === 'none' || !TEMPLATES[tpl]) continue;
         const hasBase = Array.isArray(d.base) && d.base.length === AR_NUM_STEPS;
-        g[t] = { tpl: d.tpl, amt: Math.max(-100, Math.min(100, d.amt | 0)),
-                 base: hasBase ? Int8Array.from(d.base) : null };
+        g[t] = { tpl, amt: clampAmount(tpl, amt), base: hasBase ? Int8Array.from(d.base) : null };
       }
       S.ui.groove = g;
       AR.groove.reconcile();

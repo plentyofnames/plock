@@ -217,7 +217,8 @@
     try {
       AR.newPattern();
       AR.applyOps([{ op: 'trig', track: 'CH', step: 2, on: true }, { op: 'micro', track: 'CH', step: 2, value: 3 }]);
-      AR.groove.setTemplate(CH, 'shape0');
+      const S2 = 100 / 7;                           // Trip C's Stolperbeats setting, its default amount
+      AR.groove.setTemplate(CH, 'tripC');
       AR.refreshAfterEdit();
       const grooved = micro();
       ok(grooved[1] > 3 && grooved[2] > 0, 'the shuffle moved the off-beats: ' + grooved.join(','));
@@ -226,13 +227,13 @@
       AR.saveSession();
       AR.newPattern();
       ok(AR.loadSession(), 'session restored');
-      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['shape0', 100], 'template and amount are back');
+      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['tripC', S2], 'template and amount are back');
       eq(micro(), grooved);
-      AR.groove.setTemplate(CH, 'shape0');
+      AR.groove.setTemplate(CH, 'tripC');
       eq(micro(), grooved, 'choosing the feel again adds nothing');
       AR.groove.setAmount(CH, 0);
       eq(micro().slice(0, 4), [0, 3, 0, 0], 'amount 0 gives the manual timing back');
-      AR.groove.setAmount(CH, 100);
+      AR.groove.setAmount(CH, S2);
       eq(micro(), grooved);
       AR.refreshAfterEdit();
 
@@ -244,11 +245,90 @@
       const wb = B.entries.get('wb').raw;
       O.setField(wb, CH, 5, 'micro', 9);
       AR.bank.activate('wb');
-      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['shape0', 100], 'the groove came back with its pattern');
-      AR.groove.setAmount(CH, 100);
+      eq([S.ui.groove[CH].tpl, S.ui.groove[CH].amt], ['tripC', S2], 'the groove came back with its pattern');
+      AR.groove.setAmount(CH, S2);
       eq(O.getField(S.pattern.raw, CH, 5, 'micro'), 9, 'and a change made meanwhile is not overwritten');
     } finally {
       B.entries.clear(); B.active = 'wb'; B.selected.clear();
+      AR.newPattern();
+    }
+  });
+
+  test('groove: the Stolperbeats shapes — every setting, the old tuplet shuffles, the largest amount', () => {
+    const S = AR.state, G = AR.groove;
+    // micro-timing of the first n steps, signed (the field is 6-bit two's complement)
+    const micro = (n) => Array.from({ length: n }, (_, s) => {
+      const v = O.getField(S.pattern.raw, CH, s, 'micro');
+      return v > 31 ? v - 64 : v;
+    });
+    const set = (key, shuffle) => {
+      G.setTemplate(CH, key);
+      G.setAmount(CH, G.presets(key).find(p => p.shuffle === shuffle).amt);
+    };
+    try {
+      AR.newPattern();
+      // worked out by hand: factor × p × 24 units, rounded
+      set('shake', 7);  eq(micro(8), [0, 8, 0, 8, 0, 8, 0, 8], 'Shake S7: steps 2 and 4 of a beat a third of a step late');
+      set('push', 6);   eq(micro(8), [0, 6, 6, 6, 0, 6, 6, 6], 'Push S6: all but the beat a quarter step late');
+      set('tripB', 6);  eq(micro(4), [0, -12, 12, 12], 'Trip B S6');
+      set('claveA', 4); eq(micro(8), [0, 5, 10, 0, 5, 10, 0, 5], 'Clave A S4');
+      set('claveC', 5); eq(micro(16), [0, 8, 12, 0, 8, 12, 0, 8, 0, 8, 12, 0, 8, 12, 0, 8], 'Clave C S5 repeats every half bar');
+      set('claveD', 6); eq(micro(8), [0, 3, 12, 0, 3, 12, 0, 0], 'Clave D S6');
+      set('claveE', 7); eq(micro(8), [0, 5, 13, 0, 3, 13, 0, 3], 'Clave E S7');
+
+      // Every Timing of the module has its Shuffles 2–7 exactly once (1 is straight).
+      const shapes = G.shapes();
+      eq(shapes.map(sh => sh.name).join(', '),
+         'Shake, Push, Trip A, Trip B, Trip C, Trip D, Clave A, Clave B, Clave C, Clave D, Clave E');
+      for (const timing of ['shake', 'push', 'trip', 'clave']) {
+        const shuffles = shapes.filter(sh => sh.key.startsWith(timing)).flatMap(sh => sh.presets.map(p => p.shuffle));
+        eq(shuffles.sort(), [2, 3, 4, 5, 6, 7], timing + ': one shape and amount per Shuffle');
+      }
+
+      // The Trip settings are the tuplet shuffles of earlier versions: the four
+      // sixteenths of a beat on slots of an n-tuplet, offset = 96·slot/n − 24·j.
+      let tuplets = 0;
+      for (const sh of shapes) for (const p of sh.presets) {
+        if (!p.pat) continue;
+        const slots = [...p.pat].map((c, i) => (c === 'x' ? i : -1)).filter(i => i >= 0);
+        set(sh.key, p.shuffle);
+        eq(micro(4), slots.map((sl, j) => Math.round(96 * sl / p.pat.length - 24 * j)), sh.name + ' S' + p.shuffle + ' = ' + p.pat);
+        tuplets++;
+      }
+      eq(tuplets, 6, 'all six tuplet shuffles are Trip settings');
+
+      // The amount ends where the step that moves most reaches the µT range:
+      // the shape keeps its proportions, no single step is clamped.
+      for (const sh of shapes) {
+        G.setTemplate(CH, sh.key);
+        G.setAmount(CH, 1000);
+        eq(S.ui.groove[CH].amt, sh.max, sh.name + ': amount stops at its maximum');
+        const got = micro(sh.factors.length);
+        eq(got, sh.factors.map(f => Math.round(f * sh.max / 100 * 24)), sh.name + ' at its maximum is still the shape');
+        const peak = Math.max(...got.map(Math.abs));
+        ok(peak <= 23 && peak >= 22, sh.name + ': the largest move is at the µT limit (' + peak + ')');
+        ok(sh.presets.every(p => p.amt < sh.max), sh.name + ': its settings are inside the range');
+      }
+
+      // A session saved before the shapes: 'shape3' (xx--xx) at 60 % is Trip A at 60 % of 1/3.
+      G.setTemplate(CH, 'tripA');
+      G.setAmount(CH, 20);
+      const bytes = micro(16);
+      const saved = G.serialize(S.ui.groove);
+      saved[CH].tpl = 'shape3'; saved[CH].amt = 60;
+      G.restore(JSON.parse(JSON.stringify(saved)));
+      eq(S.ui.groove[CH].tpl, 'tripA', 'the old shuffle is read as its Trip shape');
+      ok(Math.abs(S.ui.groove[CH].amt - 20) < 1e-9, 'at the same strength: ' + S.ui.groove[CH].amt);
+      G.setAmount(CH, S.ui.groove[CH].amt);
+      eq(micro(16), bytes, 'and the timing is unchanged');
+      G.setAmount(CH, 0);
+      eq(micro(4), [0, 0, 0, 0], 'amount 0 is straight');
+
+      // The other templates keep whole-number amounts in their own ranges.
+      G.setTemplate(CH, 'pullQ'); G.setAmount(CH, -33.7); eq(S.ui.groove[CH].amt, -33);
+      G.setAmount(CH, -500);                              eq(S.ui.groove[CH].amt, -100);
+      G.setTemplate(CH, 'human'); G.setAmount(CH, -5);    eq(S.ui.groove[CH].amt, 0);
+    } finally {
       AR.newPattern();
     }
   });

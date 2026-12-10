@@ -864,6 +864,14 @@ button:disabled { opacity: 0.35; cursor: default; }
   width: 80px; accent-color: var(--accent); cursor: pointer; vertical-align: middle;
 }
 .track-settings-panel .ts-range:disabled { opacity: 0.35; cursor: default; }
+/* Groove: the amount readout keeps its width while the slider is dragged, and
+   the Stolperbeats Shuffle settings of a shape are small buttons after it */
+.track-settings-panel .ts-groove-val { min-width: 44px; }
+.track-settings-panel .ts-preset {
+  padding: 0 3px; border: 1px solid #333; border-radius: 2px; color: #888;
+}
+.track-settings-panel .ts-preset:hover { border-color: var(--accent); }
+.track-settings-panel .ts-preset.on { color: var(--accent); border-color: var(--accent); }
 
 /* ─── Bank browser ─────────────────────────────────────────────────────── */
 .bank-panel {

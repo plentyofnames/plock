@@ -333,6 +333,53 @@
     }
   });
 
+  test('groove controls: a shape has its Shuffle settings as buttons, and its slider ends at its largest amount', () => {
+    const S = AR.state;
+    const panel = () => S.ui.openTrackPanel.el;
+    const micro = () => [0, 1, 2, 3].map(s => { const v = O.getField(S.pattern.raw, CH, s, 'micro'); return v > 31 ? v - 64 : v; });
+    try {
+      AR.newPattern();
+      openTrackSettingsPanel(CH);
+      const names = [...panel().querySelectorAll('.ts-select optgroup')].map(g => g.label + ': ' + g.children.length);
+      eq(names, ['Stolperbeats timings: 11', 'Pull to anchors (±): 2', 'Random (0–100%): 1']);
+      eq(panel().querySelectorAll('.ts-preset').length, 0, 'no settings to pick without a shape');
+
+      const sel = panel().querySelector('.ts-select');
+      sel.value = 'tripA';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      let btns = [...panel().querySelectorAll('.ts-preset')];
+      eq(btns.map(b => b.textContent), ['S3', 'S4', 'S5'], 'Trip A is three of the module\'s Shuffles');
+      eq(btns.map(b => b.classList.contains('on')), [true, false, false], 'it starts at the first of them');
+      let slider = panel().querySelector('.ts-range');
+      eq([slider.min, slider.max, slider.step], ['0', '47.9', '0.1'], 'the slider covers the shape\'s range');
+      eq(panel().querySelector('.ts-groove-val').textContent, '11.1%');
+
+      btns[2].click();                                   // S5 = 1/3 of a step
+      eq(micro(), [0, -8, 16, 8], 'S5 sets the exact amount');
+      btns = [...panel().querySelectorAll('.ts-preset')];
+      eq(btns.map(b => b.classList.contains('on')), [false, false, true]);
+      eq(panel().querySelector('.ts-groove-val').textContent, '33.3%');
+      ok(AR.history.canUndo(), 'and is an undo step');
+
+      slider = panel().querySelector('.ts-range');       // dragging: any amount in between
+      slider.value = '10';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      eq(S.ui.groove[CH].amt, 10);
+      eq(micro(), [0, -2, 5, 2]);
+      eq(btns.filter(b => b.classList.contains('on')).length, 0, 'no setting is marked between two of them');
+      eq(panel().querySelector('.ts-groove-val').textContent, '10%');
+
+      panel().querySelector('.ts-select').value = 'pullQ';   // the other templates keep their ±100 % slider
+      panel().querySelector('.ts-select').dispatchEvent(new Event('change', { bubbles: true }));
+      slider = panel().querySelector('.ts-range');
+      eq([slider.min, slider.max, slider.step], ['-100', '100', '1']);
+      eq(panel().querySelectorAll('.ts-preset').length, 0);
+    } finally {
+      closeTrackPanel();
+      AR.newPattern();
+    }
+  });
+
   // ── .syx files ──
   test('file: a kit saved next to a stored pattern goes to that slot, not to the workbuffer', () => {
     const S = AR.state, B = S.bank;

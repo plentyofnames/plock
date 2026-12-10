@@ -104,14 +104,19 @@
           trig condition instead; the probability itself cannot be edited here.
         </div>
         <div style="margin-top:4px"><b style="color:#aaa">Groove:</b>
-          A track&rsquo;s groove writes its micro-timing. The <b>Stolperbeats timings</b> (Shake, Push,
-          Trip A&ndash;D, Clave A&ndash;E) keep the first step of every beat &mdash; of every half bar for
-          Clave &mdash; and move the other steps by the factors shown in the list, times the amount
-          (&minus; is early). The amount is the move of a factor-1 step in % of a 16th, from straight up to
-          where micro-timing ends; <b>S2</b>&hellip;<b>S7</b> set it to the module&rsquo;s Shuffle settings.
+          The <b>Stolperbeats timings</b> keep the first step of every beat &mdash; of every half bar for
+          Clave &mdash; and move the other steps by the factors shown in the list, times an amount
+          (&minus; is early). Amounts are swing percentages: 50% is straight, and at N% a factor-1 step
+          sits where N% swing puts it; <b>S2</b>&hellip;<b>S7</b> are the module&rsquo;s Shuffle settings.
+          <b>Shake</b> and <b>Push</b> are the Rytm&rsquo;s own swing: they set the track&rsquo;s swing
+          trigs (Shake on steps 2 and 4 of each beat, Push on 2, 3 and 4), and their amount is the
+          pattern&rsquo;s swing, 50&ndash;80% for all tracks. <b>Trip A&ndash;D</b> and
+          <b>Clave A&ndash;E</b> are written as micro-timing with an amount per track, and take the
+          track&rsquo;s swing trigs off so the swing is not added to them. <b>None</b> is no swing trigs.
           <b>Pull</b> moves trigs toward the quarters or the 3:3:2 onsets (a negative amount: away from
-          them), <b>Humanize</b> adds a fixed random offset per step. Micro-timing set by hand stays
-          underneath a groove; <b>Zero &micro;T</b> clears the track&rsquo;s micro-timing and its groove.
+          them) and <b>Humanize</b> adds a fixed random offset per step, both as micro-timing on top of
+          whatever swing trigs there are. Micro-timing set by hand stays underneath a micro-timing
+          groove; <b>Zero &micro;T</b> clears the track&rsquo;s micro-timing and that groove.
         </div>
       </div>
     </details>

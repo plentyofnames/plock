@@ -114,10 +114,15 @@ The Stolperbeats timing shapes in the track panel's Groove list. Tested in the
 browser only; `plock.html?test` should report 38/38.
 
 ## 10. Stolperbeats grooves
-- [ ] Sixteen straight trigs on one track, Groove **Shake**, **S7**, send: the
-      Rytm plays steps 2 and 4 of every beat a third of a step late, like the
-      preview, and like the Stolperbeats on Shake at Shuffle 7.
-- [ ] The same with a **Trip** and a **Clave** shape against the module at the
-      same Shuffle. Clave repeats every half bar, counted from step 1.
+- [ ] **Push** is the one to confirm: sixteen straight trigs on one track,
+      Groove **Push**, **S6** (swing 63 %), send. The Rytm should delay steps
+      2, 3 and 4 of every beat by the same amount, step 3 included. Plock
+      assumes every step with a swing trig is delayed alike, wherever it sits.
+- [ ] **Shake** at **S7** (swing 67 %): the Rytm's ordinary triplet swing, and
+      the same timing as a sequencer's shuffle at 67 %.
+- [ ] A **Trip** and a **Clave** shape against the module at the same Shuffle.
+      Clave repeats every half bar, counted from step 1. With the pattern's
+      swing raised for another track, the Trip track must not swing on top:
+      its swing trigs are off.
 - [ ] Drag the amount to its end on **Trip D** (the shape with the largest
       moves): no step lands on its neighbour, and the Rytm still plays the shape.

@@ -32,8 +32,8 @@ away from the hardware.
 - **Undo / redo**: every edit, 100 levels per pattern (⌘Z / ⇧⌘Z or the
   toolbar buttons).
 - **Groove**: a feel per track. The eleven Stolperbeats timing shapes with
-  the module's Shuffle settings as one-click presets: Shake and Push as the
-  Rytm's own swing (the track's swing trigs, the pattern's swing amount),
+  the module's Shuffle settings as one-click presets: Shuffle (the module's
+  Shake) and Push as the Rytm's own swing (the track's swing trigs, the pattern's swing amount),
   Trip A–D and Clave A–E as micro-timing with a continuous amount per track.
   Amounts are swing percentages throughout, so a shape at N % is the same
   timing as a sequencer's shuffle at N %. Also pull toward the quarters or a

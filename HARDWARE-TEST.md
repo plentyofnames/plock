@@ -118,9 +118,10 @@ browser only; `plock.html?test` should report 38/38.
       Groove **Push**, **S6** (swing 63 %), send. The Rytm should delay steps
       2, 3 and 4 of every beat by the same amount, step 3 included. Plock
       assumes every step with a swing trig is delayed alike, wherever it sits.
-- [ ] **Shake** at **S7** (swing 67 %): the Rytm's ordinary triplet swing, and
-      the same timing as a sequencer's shuffle at 67 %.
-- [ ] A **Trip** and a **Clave** shape against the module at the same Shuffle.
+- [ ] **Shuffle (Shake)** at **S7** (swing 67 %): the Rytm's ordinary triplet
+      swing, and the same timing as the BCR32's SHUFFLE at 67 %.
+- [ ] A **Trip** and a **Clave** shape against the module at the same Shuffle,
+      and against the BCR32 at the same shape and percentage.
       Clave repeats every half bar, counted from step 1. With the pattern's
       swing raised for another track, the Trip track must not swing on top:
       its swing trigs are off.

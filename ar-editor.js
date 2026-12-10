@@ -767,9 +767,9 @@ var setStatus = AR.setStatus;
       }
       panel.appendChild(flagGrp);
 
-      // ── Groove (auto micro-timing shuffle) ──
+      // ── Groove: swing trigs (Shake, Push) or a micro-timing feel ──
       if (AR.groove) {
-        const gst = AR.groove.ensure(t);
+        const gv = AR.groove.view(t);
         const grGrp = document.createElement('span');
         grGrp.className = 'ts-group';
         const grLbl = document.createElement('span');
@@ -778,7 +778,7 @@ var setStatus = AR.setStatus;
 
         const sel = document.createElement('select');
         sel.className = 'ts-select';
-        for (const g of AR.groove.groups()) {
+        for (const g of AR.groove.groups(t)) {
           let parent = sel;
           if (g.label) {
             const og = document.createElement('optgroup');
@@ -789,45 +789,37 @@ var setStatus = AR.setStatus;
           for (const item of g.items) {
             const o = document.createElement('option');
             o.value = item.key; o.textContent = item.name;
-            if (item.key === gst.tpl) o.selected = true;
+            if (item.key === gv.key) o.selected = true;
             parent.appendChild(o);
           }
         }
         sel.addEventListener('change', (e) => {
           e.stopPropagation();
+          if (sel.value === 'customSwing') return;       // what the track has already
           AR.groove.setTemplate(t, sel.value);
           refreshAfterEdit();
         });
         grGrp.appendChild(sel);
 
-        // Amount.  Pull: −100…100 %, Humanize: 0…100 %.  A Stolperbeats shape:
-        // how far it moves its steps — the move of a factor-1 step in % of a
-        // 16th — from 0 (straight) to where the µT range ends.
-        const isShape = AR.groove.kindOf(gst.tpl) === 'shape';
-        const range = AR.groove.amountRange(gst.tpl);
+        // Amount.  Shake and Push: the pattern's swing, 50–80 %.  A Trip or
+        // Clave shape: its own amount on the same scale (50 % is straight).
+        // Pull: −100…100 %, Humanize: 0…100 %.  AR.groove.view has the range.
         const amt = document.createElement('input');
-        amt.type = 'range'; amt.min = String(range.min); amt.max = String(range.max); amt.step = String(range.step);
-        amt.value = String(gst.amt);
+        amt.type = 'range'; amt.min = String(gv.min); amt.max = String(gv.max); amt.step = String(gv.step);
+        amt.value = String(gv.value);
         amt.className = 'ts-range';
-        amt.disabled = gst.tpl === 'none';
-        if (isShape) {
-          amt.title = 'Amount: how far the shape moves its steps (a factor-1 step, in % of a 16th).\n' +
-                      '0 is straight; the slider ends where micro-timing does.\n' +
-                      'S2 … S7 are the Stolperbeats Shuffle settings of this shape.';
-        }
+        amt.disabled = gv.disabled;
+        if (gv.title) amt.title = gv.title;
         const out = document.createElement('span');
         out.className = 'ts-val ts-groove-val'; out.style.cursor = 'default';
-        out.textContent = AR.groove.formatAmount(gst.tpl, gst.amt);
+        out.textContent = gv.text;
         const presetBtns = [];
-        const markPreset = () => {
-          const at = AR.groove.presetAt(gst.tpl, gst.amt);
-          for (const [p, b] of presetBtns) b.classList.toggle('on', p === at);
-        };
         amt.addEventListener('input', (e) => {
           e.stopPropagation();
-          AR.groove.setAmount(t, parseFloat(amt.value));
-          out.textContent = AR.groove.formatAmount(gst.tpl, gst.amt);
-          markPreset();
+          AR.groove.setShown(t, parseFloat(amt.value));
+          const now = AR.groove.view(t);
+          out.textContent = now.text;
+          presetBtns.forEach((b, i) => b.classList.toggle('on', !!(now.presets[i] && now.presets[i].on)));
         });
         // Commit (re-render grid arrows + persist) only on release, so the
         // panel isn't rebuilt mid-drag.
@@ -837,22 +829,20 @@ var setStatus = AR.setStatus;
         grGrp.appendChild(out);
 
         // The Stolperbeats Shuffle settings that are this shape: one click
-        // sets the exact amount (the slider moves in tenths of a percent).
-        for (const p of AR.groove.presets(gst.tpl)) {
+        // sets the amount (for Shake and Push the pattern's swing).
+        for (const p of gv.presets) {
           const b = document.createElement('span');
-          b.className = 'ts-arrow ts-preset';
+          b.className = 'ts-arrow ts-preset' + (p.on ? ' on' : '');
           b.textContent = 'S' + p.shuffle;
-          b.title = 'Stolperbeats Shuffle ' + p.shuffle + ': ' + p.num + '/' + p.den + ' of a step' +
-                    (p.pat ? ' — the tuplet shuffle ' + p.pat.length + ' · ' + p.pat : '');
+          b.title = p.title;
           b.addEventListener('click', (e) => {
             e.stopPropagation();
-            AR.groove.setAmount(t, p.amt);
+            AR.groove.usePreset(t, p.shuffle);
             refreshAfterEdit();
           });
-          presetBtns.push([p, b]);
+          presetBtns.push(b);
           grGrp.appendChild(b);
         }
-        markPreset();
 
         const zero = document.createElement('span');
         zero.className = 'ts-arrow'; zero.textContent = 'Zero µT';

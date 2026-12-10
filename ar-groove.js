@@ -1,6 +1,6 @@
-// ─── Groove / shuffle templates (auto micro-timing) ──────────────────────────
-// Applies a per-track timing "feel" by writing the pattern's micro-timing bytes.
-// Three families, all anchored to the pulse so they never re-meter:
+// ─── Groove / shuffle templates (swing trigs and auto micro-timing) ──────────
+// Applies a per-track timing "feel".  Three families, all anchored to the pulse
+// so they never re-meter:
 //
 //   SHAPES (Stolperbeats timings) — the first step of every period stays; the
 //     others move by a fixed pattern of whole-number factors times one
@@ -11,9 +11,26 @@
 //     Shake, Push, Trip A–D and Clave A–E, measured from the Stolperbeats
 //     module's trigger outputs: every Timing × Shuffle setting of the module
 //     is one of these shapes at one amount, kept here as a preset (S2 … S7;
-//     Shuffle 1 is straight).  The amount is stored in % of a step (100 · p)
-//     and ends where the largest move reaches the µT ceiling, so a shape is
-//     never bent by single steps being clamped.
+//     Shuffle 1 is straight).
+//
+//     Amounts are shown as swing percentages, 50 + 50 · p: 50 % is straight,
+//     and at N % a factor-1 step sits where N % swing puts an off-16th.  This
+//     is the scale of the Rytm's own swing and of a sequencer's shuffle
+//     setting, so the same shape at the same percentage is the same timing
+//     on either.
+//
+//     Shake and Push have only the factors 0 and 1, which is what the Rytm's
+//     own swing does: they are written as SWING TRIGS on the steps with
+//     factor 1 (Shake: 2 and 4 of a beat, the Rytm's default; Push: 2, 3 and
+//     4), and their amount is the pattern's swing, whole percents from 50 to
+//     80, shared by every track.  No micro-timing is used, so it stays free.
+//
+//     Trip A–D and Clave A–E need different moves per step and are written as
+//     MICRO-TIMING, with an amount per track.  It is stored in % of a step
+//     (100 · p) and ends where the largest move reaches the µT ceiling, so a
+//     shape is never bent by single steps being clamped.  Choosing one takes
+//     the track's swing trigs off: the shape is the whole timing, and the
+//     pattern's swing must not be added to it.
 //     The six tuplet shuffles of earlier versions were the Trip settings:
 //     "x-x-x-x" = Trip C at 1/7, "x-x--x-x-" / "xx-xx" / "xx--xx" = Trip A at
 //     1/9, 1/5, 1/3, "xx---x-x" = Trip B at 1/2, "xx----x-x" = Trip D at 1/9.
@@ -26,8 +43,8 @@
 //
 //   HUMANIZE           — seeded (deterministic) random jitter.
 //
-// Non-cumulative baseline model: the manual micro-timing is snapshotted when a
-// feel is first engaged; the written value is recomputed each change as
+// Micro-timing feels use a non-cumulative baseline model: the manual
+// micro-timing is snapshotted when a feel is first engaged; the written value is recomputed each change as
 //   clamp(baseline + applied_offset, ±23) ,
 // so the slider is continuous and reversible.  Trig-condition bits (7..6) are
 // preserved — only the low 6 bits are touched.  Manual µT edits made while a
@@ -38,7 +55,7 @@
 // in the undo history, in the saved session, and per entry in the bank
 // working set (serialize / restore / reconcile below).
 //
-// Depends on: ar-state.js, ar-constants.js
+// Depends on: ar-state.js, ar-constants.js, ar-sysex.js
 
 (function () {
   'use strict';
@@ -90,7 +107,9 @@
     const maxF = Math.max.apply(null, sh.f.map(Math.abs));
     TEMPLATES[sh.key] = {
       name: sh.name + ' · ' + factorText(sh.f),
-      kind: 'shape',
+      // Factors of 0 and 1 only: the Rytm's own swing does it (swing trigs on
+      // the 1s).  Anything else is written as micro-timing.
+      kind: sh.f.every(x => x === 0 || x === 1) ? 'swing' : 'shape',
       f: sh.f,
       // Amounts are in % of a step (100 · p).  The largest: where the step
       // that moves most reaches the µT ceiling (one decimal, rounded down).
@@ -114,22 +133,77 @@
 
   function kindOf(key) { return (TEMPLATES[key] && TEMPLATES[key].kind) || null; }
 
-  // Grouped list for the dropdown.
-  function groups() {
+  // ─── Swing trigs (Shake, Push) ────────────────────────────────────────────
+  // The Rytm delays every step that carries a swing trig by the pattern's
+  // swing amount, (swing % − 50) / 50 of a step.
+  const SWING_MIN = 50, SWING_MAX = 80;
+
+  function trackTrigBits(t) {
+    const b = 4 + t * AR_TRACK_V5_SZ;
+    return S.pattern.raw.subarray(b + TRIG_BITS_OFFSET, b + 112);
+  }
+
+  // Put swing trigs on the steps of track t whose factor is not 0 (f: factors
+  // per step of the period), on none with f = null.  All 64 steps are written.
+  function writeSwingMask(t, f) {
+    if (!S.pattern.raw) return;
+    const bits = trackTrigBits(t);
+    for (let s = 0; s < AR_NUM_STEPS; s++) {
+      const flags = getTrigFlags(bits, s);
+      const want = !!(f && f[s % f.length]);
+      setTrigFlags(bits, s, want ? (flags | AR_TRIG_SWING) : (flags & ~AR_TRIG_SWING));
+    }
+  }
+
+  // The swing trigs of track t, over the steps it plays: 'none', the key of
+  // the swing template they are (shake, push), or 'customSwing'.
+  function swingMaskOf(t) {
+    if (!S.pattern.raw) return 'none';
+    const bits = trackTrigBits(t);
+    const on = [];
+    for (let s = 0, n = patternTrackSteps(S.pattern.raw, t); s < n; s++) {
+      on.push((getTrigFlags(bits, s) & AR_TRIG_SWING) !== 0);
+    }
+    if (!on.includes(true)) return 'none';
+    for (const sh of SHAPES) {
+      if (TEMPLATES[sh.key].kind !== 'swing') continue;
+      if (on.every((v, s) => v === (sh.f[s % sh.f.length] !== 0))) return sh.key;
+    }
+    return 'customSwing';
+  }
+
+  // A preset of a swing template as the Rytm's swing: whole percents.
+  function swingOf(preset) {
+    return Math.min(SWING_MAX, Math.round(SWING_MIN + 50 * preset.num / preset.den));
+  }
+
+  // "55.6" — a percentage with at most one decimal.
+  function pct1(v) { return String(Math.round(v * 10) / 10); }
+
+  // Grouped list for the dropdown of track t.
+  function groups(t) {
+    const first = [{ key: 'none', name: 'None (no swing trigs)' }];
+    if (t !== undefined && ensure(t).tpl === 'none' && swingMaskOf(t) === 'customSwing') {
+      first.push({ key: 'customSwing', name: 'Swing trigs set by hand' });
+    }
+    const of = (kind) => SHAPES.filter(sh => TEMPLATES[sh.key].kind === kind)
+                               .map(sh => ({ key: sh.key, name: TEMPLATES[sh.key].name }));
     return [
-      { label: '',                     items: [{ key: 'none', name: 'None' }] },
-      { label: 'Stolperbeats timings', items: SHAPES.map(sh => ({ key: sh.key, name: TEMPLATES[sh.key].name })) },
+      { label: '',                                    items: first },
+      { label: 'Stolperbeats timings (swing trigs)',  items: of('swing') },
+      { label: 'Stolperbeats timings (micro-timing)', items: of('shape') },
       { label: 'Pull to anchors (±)',  items: [{ key: 'pullQ', name: TEMPLATES.pullQ.name }, { key: 'pullC', name: TEMPLATES.pullC.name }] },
       { label: 'Random (0–100%)',      items: [{ key: 'human', name: TEMPLATES.human.name }] },
     ];
   }
 
-  // The amount slider of a template: a shape's runs from 0 to its largest
-  // amount in % of a step, Pull from −100 to 100 %, the rest from 0 to 100 %.
+  // The stored amount of a micro-timing template: a shape's runs from 0 to
+  // its largest amount in % of a step, Pull from −100 to 100 %, Humanize from
+  // 0 to 100 %.
   function amountRange(key) {
     const tpl = TEMPLATES[key];
-    if (tpl && tpl.kind === 'shape') return { min: 0, max: tpl.max, step: 0.1 };
-    return { min: tpl && tpl.kind === 'pull' ? -100 : 0, max: 100, step: 1 };
+    if (tpl && tpl.kind === 'shape') return { min: 0, max: tpl.max };
+    return { min: tpl && tpl.kind === 'pull' ? -100 : 0, max: 100 };
   }
 
   // An amount brought into its template's range (whole numbers, except shapes).
@@ -145,16 +219,6 @@
   function presets(key) {
     const tpl = TEMPLATES[key];
     return (tpl && tpl.presets) || [];
-  }
-
-  // The preset an amount is (within rounding), or null.
-  function presetAt(key, amt) {
-    return presets(key).find(p => Math.abs(p.amt - amt) < 1e-6) || null;
-  }
-
-  // An amount as the readout shows it: "14.3%" for a shape, "50%" otherwise.
-  function formatAmount(key, amt) {
-    return (kindOf(key) === 'shape' ? Math.round(amt * 10) / 10 : amt) + '%';
   }
 
   // ─── Anchor distance (signed steps to nearest anchor) ────────────────────
@@ -260,23 +324,94 @@
 
   // ─── Public API (called from the track-defaults panel) ───────────────────
   AR.groove = {
-    groups, kindOf, ensure, amountRange, presets, presetAt, formatAmount,
+    groups, kindOf, ensure, presets,
 
     // The Stolperbeats shapes as plain data: key, name, factors per step of
     // the period, largest amount, and the settings that are this shape.
     shapes() {
       return SHAPES.map(sh => ({
-        key: sh.key, name: sh.name, factors: sh.f.slice(), max: TEMPLATES[sh.key].max,
+        key: sh.key, name: sh.name, kind: TEMPLATES[sh.key].kind, factors: sh.f.slice(), max: TEMPLATES[sh.key].max,
         presets: TEMPLATES[sh.key].presets.map(p => Object.assign({}, p)),
       }));
     },
 
+    // What the track panel shows for track t: the entry selected in the list
+    // (a micro-timing template if one is engaged, else what the swing trigs
+    // are), the amount slider in the units shown, and the shape's settings.
+    view(t) {
+      const st  = ensure(t);
+      const key = st.tpl !== 'none' ? st.tpl : swingMaskOf(t);
+      const tpl = TEMPLATES[key];
+      const kind = (tpl && tpl.kind) || null;
+      const v = { key, kind, min: 0, max: 100, step: 1, value: 0, disabled: true, text: '', title: '', presets: [] };
+      if (kind === 'swing') {
+        const swing = SWING_MIN + (S.pattern.raw ? S.pattern.raw[SWING_AMOUNT_OFFSET] : 0);
+        Object.assign(v, { min: SWING_MIN, max: SWING_MAX, value: swing, disabled: false, text: swing + '%' });
+        v.title = 'The pattern\'s swing (the Swing field above): every track with swing trigs follows it.\n' +
+                  'Shake has swing trigs on steps 2 and 4 of each beat, Push on 2, 3 and 4.';
+        v.presets = tpl.presets.map((p) => {
+          const exact = pct1(SWING_MIN + 50 * p.num / p.den), whole = swingOf(p);
+          return { shuffle: p.shuffle, value: whole, on: whole === swing,
+                   title: 'Stolperbeats Shuffle ' + p.shuffle + ': ' + exact + '% swing' +
+                          (exact !== String(whole) ? ' — the Rytm\'s swing takes whole percents: ' + whole + '%' : '') };
+        });
+      } else if (kind === 'shape') {
+        const shown = 50 + st.amt / 2;
+        Object.assign(v, { min: 50, max: Math.floor((50 + tpl.max / 2) * 10) / 10, step: 0.1, value: shown,
+                           disabled: false, text: pct1(shown) + '%' });
+        v.title = 'Amount, as a swing percentage: 50% is straight, and at N% a factor-1 step sits where N% swing would put it.\n' +
+                  'The slider ends where micro-timing does. This track\'s swing trigs are off.';
+        v.presets = tpl.presets.map(p => ({
+          shuffle: p.shuffle, value: 50 + p.amt / 2, on: Math.abs(p.amt - st.amt) < 1e-6,
+          title: 'Stolperbeats Shuffle ' + p.shuffle + ': ' + pct1(50 + p.amt / 2) + '% (' + p.num + '/' + p.den + ' of a step)' +
+                 (p.pat ? ' — the tuplet shuffle ' + p.pat.length + ' · ' + p.pat : ''),
+        }));
+      } else if (kind) {
+        Object.assign(v, { min: amountRange(key).min, value: st.amt, disabled: false, text: st.amt + '%' });
+      }
+      return v;
+    },
+
+    // Set the amount from the slider, in the units view() shows.
+    setShown(t, val) {
+      const x = Number(val);
+      const kind = AR.groove.view(t).kind;
+      if (!isFinite(x) || !kind || !S.pattern.raw) return;
+      if (kind === 'swing') {
+        S.pattern.raw[SWING_AMOUNT_OFFSET] = Math.max(SWING_MIN, Math.min(SWING_MAX, Math.round(x))) - SWING_MIN;
+      } else {
+        AR.groove.setAmount(t, kind === 'shape' ? (x - 50) * 2 : x);
+      }
+    },
+
+    // Set the amount to the shape's Stolperbeats Shuffle setting.
+    usePreset(t, shuffle) {
+      const v = AR.groove.view(t);
+      const p = presets(v.key).find(q => q.shuffle === shuffle);
+      if (!p) return;
+      if (v.kind === 'swing') AR.groove.setShown(t, swingOf(p));
+      else AR.groove.setAmount(t, p.amt);
+    },
+
+    // Choose a track's groove.  None, Shake and Push are swing trigs and no
+    // micro-timing feel.  A Trip or Clave shape is micro-timing and takes the
+    // swing trigs off, so that the pattern's swing is not added to it.  Pull
+    // and Humanize are micro-timing on top of whatever swing trigs there are.
     setTemplate(t, key) {
       const st = ensure(t);
       if (!TEMPLATES[key]) return;
-      if (key !== 'none' && (st.tpl === 'none' || !st.base)) captureBaseline(t);
+      const kind = kindOf(key);
+      if (key === 'none' || kind === 'swing') {
+        st.tpl = 'none';
+        st.amt = 0;
+        apply(t);                                   // the timing set by hand comes back
+        writeSwingMask(t, kind === 'swing' ? TEMPLATES[key].f : null);
+        return;
+      }
+      if (st.tpl === 'none' || !st.base) captureBaseline(t);
       st.tpl = key;
       st.amt = defaultAmt(key);
+      if (kind === 'shape') writeSwingMask(t, null);
       apply(t);
     },
 
@@ -352,6 +487,18 @@
         if (old) { tpl = old[0]; amt = amt / old[1]; }       // 100 % of the old shuffle = 1/n of a step
         if (tpl === 'none' || !TEMPLATES[tpl]) continue;
         const hasBase = Array.isArray(d.base) && d.base.length === AR_NUM_STEPS;
+        if (kindOf(tpl) === 'swing') {
+          // Shake and Push were micro-timing for a short while.  They are
+          // swing trigs now: take that micro-timing out again (the baseline
+          // is the timing set by hand) and keep no state.
+          if (hasBase && S.pattern.raw) {
+            const o = 4 + t * AR_TRACK_V5_SZ + MICRO_TIMING_OFFSET;
+            for (let i = 0; i < AR_NUM_STEPS; i++) {
+              S.pattern.raw[o + i] = (S.pattern.raw[o + i] & UTIME_UPPER_MASK) | (clampUnit(d.base[i]) & UTIME_VALUE_MASK);
+            }
+          }
+          continue;
+        }
         g[t] = { tpl, amt: clampAmount(tpl, amt), base: hasBase ? Int8Array.from(d.base) : null };
       }
       S.ui.groove = g;

@@ -261,16 +261,48 @@
       const v = O.getField(S.pattern.raw, CH, s, 'micro');
       return v > 31 ? v - 64 : v;
     });
-    const set = (key, shuffle) => {
-      G.setTemplate(CH, key);
-      G.setAmount(CH, G.presets(key).find(p => p.shuffle === shuffle).amt);
-    };
+    const set = (key, shuffle) => { G.setTemplate(CH, key); G.usePreset(CH, shuffle); };
+    const pct = (v) => Math.round(v * 10) / 10;
     try {
       AR.newPattern();
-      // worked out by hand: factor × p × 24 units, rounded
-      set('shake', 7);  eq(micro(8), [0, 8, 0, 8, 0, 8, 0, 8], 'Shake S7: steps 2 and 4 of a beat a third of a step late');
-      set('push', 6);   eq(micro(8), [0, 6, 6, 6, 0, 6, 6, 6], 'Push S6: all but the beat a quarter step late');
+      // Shake and Push are swing trigs, and their amount is the pattern's swing.
+      const swingTrigs = (n) => Array.from({ length: n }, (_, s) => (O.getFlags(S.pattern.raw, CH, s) & AR_TRIG_SWING) ? 1 : 0);
+      const swing = () => 50 + S.pattern.raw[SWING_AMOUNT_OFFSET];
+      eq(G.view(CH).key, 'shake', 'a new pattern has the Rytm\'s default swing trigs: Shake');
+      eq(swing(), 50);
+      G.setTemplate(CH, 'push');
+      eq(swingTrigs(8), [0, 1, 1, 1, 0, 1, 1, 1], 'Push: swing trigs on steps 2, 3 and 4 of each beat');
+      eq(swingTrigs(64).reduce((a, b) => a + b), 48, 'on all 64 steps');
+      eq(micro(8), [0, 0, 0, 0, 0, 0, 0, 0], 'and no micro-timing');
+      eq(G.view(CH).key, 'push');
+      G.usePreset(CH, 6);
+      eq(swing(), 63, 'Push S6 is 62.5 % swing: the nearest whole percent');
+      eq(patternSwingDelay(O.getFlags(S.pattern.raw, CH, 2), S.pattern.raw[SWING_AMOUNT_OFFSET], 100), 26, 'which delays step 3 too');
+      G.setTemplate(CH, 'shake');
+      eq(swingTrigs(8), [0, 1, 0, 1, 0, 1, 0, 1], 'Shake: steps 2 and 4');
+      eq(G.view(CH).presets.map(p => p.value), [57, 61, 60, 58, 63, 67], 'Shake S2–S7 as swing');
+      G.usePreset(CH, 7);
+      eq(swing(), 67, 'Shake S7 is triplet swing');
+      eq(G.view(CH).presets.map(p => p.on), [false, false, false, false, false, true]);
+      eq(G.view(BD).value, 67, 'the swing belongs to the pattern: every track shows it');
+      G.setShown(CH, 200);  eq(swing(), 80, 'the swing ends at 80 %');
+      G.setShown(CH, 50);   eq(swing(), 50);
+      G.setTemplate(CH, 'push');
+      eq(G.view(CH).presets.map(p => p.value), [57, 56, 60, 58, 63, 61], 'Push S2–S7 as swing');
+      O.setFlags(S.pattern.raw, CH, 0, O.getFlags(S.pattern.raw, CH, 0) | AR_TRIG_SWING);
+      eq(G.view(CH).key, 'customSwing', 'swing trigs changed by hand are neither');
+      ok(G.groups(CH)[0].items.some(i => i.key === 'customSwing') && !G.groups(BD)[0].items.some(i => i.key === 'customSwing'));
+      G.setTemplate(CH, 'none');
+      eq(swingTrigs(64).reduce((a, b) => a + b), 0, 'None: no swing trigs');
+      eq(G.view(CH).key, 'none');
+
+      // Trip and Clave are micro-timing — worked out by hand: factor × p × 24 units, rounded.
+      // They take the swing trigs off, so the pattern's swing is not added on top.
+      G.setTemplate(CH, 'shake');
       set('tripB', 6);  eq(micro(4), [0, -12, 12, 12], 'Trip B S6');
+      eq(swingTrigs(64).reduce((a, b) => a + b), 0, 'a micro-timing shape has no swing trigs');
+      eq(G.view(CH).key, 'tripB');
+      eq(pct(G.view(CH).value), 75, 'shown on the swing scale: 1/2 of a step is 75 %');
       set('claveA', 4); eq(micro(8), [0, 5, 10, 0, 5, 10, 0, 5], 'Clave A S4');
       set('claveC', 5); eq(micro(16), [0, 8, 12, 0, 8, 12, 0, 8, 0, 8, 12, 0, 8, 12, 0, 8], 'Clave C S5 repeats every half bar');
       set('claveD', 6); eq(micro(8), [0, 3, 12, 0, 3, 12, 0, 0], 'Clave D S6');
@@ -299,7 +331,8 @@
 
       // The amount ends where the step that moves most reaches the µT range:
       // the shape keeps its proportions, no single step is clamped.
-      for (const sh of shapes) {
+      eq(shapes.filter(sh => sh.kind === 'swing').map(sh => sh.key), ['shake', 'push'], 'the two with factors 0 and 1 only');
+      for (const sh of shapes.filter(sh => sh.kind === 'shape')) {
         G.setTemplate(CH, sh.key);
         G.setAmount(CH, 1000);
         eq(S.ui.groove[CH].amt, sh.max, sh.name + ': amount stops at its maximum');
@@ -308,6 +341,10 @@
         const peak = Math.max(...got.map(Math.abs));
         ok(peak <= 23 && peak >= 22, sh.name + ': the largest move is at the µT limit (' + peak + ')');
         ok(sh.presets.every(p => p.amt < sh.max), sh.name + ': its settings are inside the range');
+        const v = G.view(CH);
+        ok(v.min === 50 && v.max <= 50 + sh.max / 2 && v.max > 50 + sh.max / 2 - 0.1, sh.name + ': slider 50 … ' + v.max + ' %');
+        G.setShown(CH, v.max);
+        ok(S.ui.groove[CH].amt <= sh.max && S.ui.groove[CH].amt > sh.max - 0.21, sh.name + ': the slider\'s end is the largest amount');
       }
 
       // A session saved before the shapes: 'shape3' (xx--xx) at 60 % is Trip A at 60 % of 1/3.
@@ -321,8 +358,17 @@
       ok(Math.abs(S.ui.groove[CH].amt - 20) < 1e-9, 'at the same strength: ' + S.ui.groove[CH].amt);
       G.setAmount(CH, S.ui.groove[CH].amt);
       eq(micro(16), bytes, 'and the timing is unchanged');
-      G.setAmount(CH, 0);
-      eq(micro(4), [0, 0, 0, 0], 'amount 0 is straight');
+      G.setShown(CH, 50);
+      eq(micro(4), [0, 0, 0, 0], '50 % is straight');
+
+      // Shake and Push were micro-timing for a day: such a session loses that
+      // micro-timing again (they are swing trigs now) and keeps no state.
+      G.setTemplate(CH, 'none');
+      O.setField(S.pattern.raw, CH, 1, 'micro', 8 + 2);            // step 2: 2 by hand + 8 from the old Shake
+      const baseline = new Array(64).fill(0); baseline[1] = 2;
+      G.restore({ [CH]: { tpl: 'shake', amt: 100 / 3, base: baseline } });
+      eq(micro(4), [0, 2, 0, 0], 'the timing set by hand is left');
+      ok(!S.ui.groove[CH] || S.ui.groove[CH].tpl === 'none', 'no micro-timing feel is engaged');
 
       // The other templates keep whole-number amounts in their own ranges.
       G.setTemplate(CH, 'pullQ'); G.setAmount(CH, -33.7); eq(S.ui.groove[CH].amt, -33);
@@ -333,47 +379,65 @@
     }
   });
 
-  test('groove controls: a shape has its Shuffle settings as buttons, and its slider ends at its largest amount', () => {
+  test('groove controls: Shake and Push set the pattern\'s swing, a micro-timing shape has its own amount', () => {
     const S = AR.state;
     const panel = () => S.ui.openTrackPanel.el;
     const micro = () => [0, 1, 2, 3].map(s => { const v = O.getField(S.pattern.raw, CH, s, 'micro'); return v > 31 ? v - 64 : v; });
+    const pick = (key) => {
+      const sel = panel().querySelector('.ts-select');
+      sel.value = key;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const presets = () => [...panel().querySelectorAll('.ts-preset')];
+    const slider = () => panel().querySelector('.ts-range');
+    const readout = () => panel().querySelector('.ts-groove-val').textContent;
     try {
       AR.newPattern();
       openTrackSettingsPanel(CH);
       const names = [...panel().querySelectorAll('.ts-select optgroup')].map(g => g.label + ': ' + g.children.length);
-      eq(names, ['Stolperbeats timings: 11', 'Pull to anchors (±): 2', 'Random (0–100%): 1']);
-      eq(panel().querySelectorAll('.ts-preset').length, 0, 'no settings to pick without a shape');
+      eq(names, ['Stolperbeats timings (swing trigs): 2', 'Stolperbeats timings (micro-timing): 9',
+                 'Pull to anchors (±): 2', 'Random (0–100%): 1']);
 
-      const sel = panel().querySelector('.ts-select');
-      sel.value = 'tripA';
-      sel.dispatchEvent(new Event('change', { bubbles: true }));
-      let btns = [...panel().querySelectorAll('.ts-preset')];
-      eq(btns.map(b => b.textContent), ['S3', 'S4', 'S5'], 'Trip A is three of the module\'s Shuffles');
-      eq(btns.map(b => b.classList.contains('on')), [true, false, false], 'it starts at the first of them');
-      let slider = panel().querySelector('.ts-range');
-      eq([slider.min, slider.max, slider.step], ['0', '47.9', '0.1'], 'the slider covers the shape\'s range');
-      eq(panel().querySelector('.ts-groove-val').textContent, '11.1%');
+      // a new track has the Rytm's default swing trigs: Shake, at the pattern's swing
+      eq(panel().querySelector('.ts-select').value, 'shake');
+      eq([slider().min, slider().max, slider().step, slider().value], ['50', '80', '1', '50']);
+      eq(presets().map(b => b.textContent), ['S2', 'S3', 'S4', 'S5', 'S6', 'S7']);
+      presets()[5].click();                              // S7: triplet swing
+      eq(S.pattern.raw[SWING_AMOUNT_OFFSET], 17, 'S7 sets the pattern\'s swing to 67 %');
+      eq(readout(), '67%');
+      eq(presets().map(b => b.classList.contains('on')), [false, false, false, false, false, true]);
+      eq(micro(), [0, 0, 0, 0], 'no micro-timing is written');
+      ok(AR.ui.metaEl.textContent.includes('67%'), 'the pattern\'s Swing field shows it');
+      slider().value = '60';
+      slider().dispatchEvent(new Event('input', { bubbles: true }));
+      eq(S.pattern.raw[SWING_AMOUNT_OFFSET], 10, 'the slider is the pattern\'s swing');
+      eq(presets().map(b => b.classList.contains('on')), [false, false, true, false, false, false], '60 % is S4');
 
-      btns[2].click();                                   // S5 = 1/3 of a step
+      pick('tripA');                                     // micro-timing: its own amount, swing trigs off
+      eq(presets().map(b => b.textContent), ['S3', 'S4', 'S5'], 'Trip A is three of the module\'s Shuffles');
+      eq(presets().map(b => b.classList.contains('on')), [true, false, false], 'it starts at the first of them');
+      eq([slider().min, slider().max, slider().step], ['50', '73.9', '0.1'], 'the slider covers the shape\'s range');
+      eq(readout(), '55.6%');
+      eq(S.pattern.raw[SWING_AMOUNT_OFFSET], 10, 'the pattern\'s swing is left alone');
+      presets()[2].click();                              // S5 = 1/3 of a step
       eq(micro(), [0, -8, 16, 8], 'S5 sets the exact amount');
-      btns = [...panel().querySelectorAll('.ts-preset')];
-      eq(btns.map(b => b.classList.contains('on')), [false, false, true]);
-      eq(panel().querySelector('.ts-groove-val').textContent, '33.3%');
+      eq(presets().map(b => b.classList.contains('on')), [false, false, true]);
+      eq(readout(), '66.7%');
       ok(AR.history.canUndo(), 'and is an undo step');
-
-      slider = panel().querySelector('.ts-range');       // dragging: any amount in between
-      slider.value = '10';
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider().value = '55';                             // dragging: any amount in between
+      slider().dispatchEvent(new Event('input', { bubbles: true }));
       eq(S.ui.groove[CH].amt, 10);
       eq(micro(), [0, -2, 5, 2]);
-      eq(btns.filter(b => b.classList.contains('on')).length, 0, 'no setting is marked between two of them');
-      eq(panel().querySelector('.ts-groove-val').textContent, '10%');
+      eq(presets().filter(b => b.classList.contains('on')).length, 0, 'no setting is marked between two of them');
+      eq(readout(), '55%');
 
-      panel().querySelector('.ts-select').value = 'pullQ';   // the other templates keep their ±100 % slider
-      panel().querySelector('.ts-select').dispatchEvent(new Event('change', { bubbles: true }));
-      slider = panel().querySelector('.ts-range');
-      eq([slider.min, slider.max, slider.step], ['-100', '100', '1']);
-      eq(panel().querySelectorAll('.ts-preset').length, 0);
+      pick('pullQ');                                     // the other templates keep their ±100 % slider
+      eq([slider().min, slider().max, slider().step], ['-100', '100', '1']);
+      eq(presets().length, 0);
+
+      pick('none');
+      ok(slider().disabled && presets().length === 0, 'None: nothing to set');
+      eq(micro(), [0, 0, 0, 0]);
     } finally {
       closeTrackPanel();
       AR.newPattern();
